@@ -13,8 +13,13 @@ let currentProjectDir = null;
 // ---------- project helpers ----------
 
 function defaultProjectDir() {
-  const base = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..');
-  return path.join(base, 'projects', 'Litovation.createez');
+  const name = 'Litovation.createez';
+  if (!app.isPackaged) return path.join(__dirname, '..', 'projects', name);
+  // Installed app: keep projects in Documents/CREATEEZ (writable, easy to find and share).
+  // On first run, copy the bundled sample project there.
+  const target = path.join(app.getPath('documents'), 'CREATEEZ', name);
+  if (!fs.existsSync(target)) fs.cpSync(path.join(process.resourcesPath, 'projects', name), target, { recursive: true });
+  return target;
 }
 
 // Tiny frontmatter parser for preset .md files: ---\nkey: value\n---\nbody

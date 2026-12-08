@@ -9,12 +9,21 @@
     "dist:mac": "electron-builder --mac"
   },
   "devDependencies": {
-    "electron": "^33.0.0"
+    "electron": "^33.0.0",
+    "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "com.createez.portal",
     "productName": "CREATEEZ",
-    "files": ["app/**/*", "package.json"],
-    "extraResources": [{ "from": "projects", "to": "projects" }]
+    "files": [
+      "app/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "projects",
+        "to": "projects"
+      }
+    ]
   }
 }
