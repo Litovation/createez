@@ -1,0 +1,20 @@
+{
+  "name": "createez-portal",
+  "version": "0.1.0",
+  "description": "CREATEEZ – a light desktop portal: ChatGPT inside, project presets on the side.",
+  "main": "app/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win",
+    "dist:mac": "electron-builder --mac"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0"
+  },
+  "build": {
+    "appId": "com.createez.portal",
+    "productName": "CREATEEZ",
+    "files": ["app/**/*", "package.json"],
+    "extraResources": [{ "from": "projects", "to": "projects" }]
+  }
+}

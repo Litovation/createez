@@ -1,0 +1,48 @@
+{
+  "name": "Litovation",
+  "version": 1,
+  "brand": {
+    "colors": [
+      {
+        "name": "Ink",
+        "hex": "#0B0B0F"
+      },
+      {
+        "name": "Signal Yellow",
+        "hex": "#FFD400"
+      },
+      {
+        "name": "Paper",
+        "hex": "#FFFFFF"
+      },
+      {
+        "name": "Slate",
+        "hex": "#5B6170"
+      }
+    ],
+    "fonts": {
+      "headline": "Clash Display Bold",
+      "body": "Inter"
+    },
+    "tone": "Confident, sharp, no fluff. Speaks like a smart founder, not a corporate brochure.",
+    "dos": [
+      "Lots of negative space",
+      "One clear focal point per slide",
+      "Logo small, bottom-right"
+    ],
+    "donts": [
+      "No script or handwritten fonts",
+      "No stock-photo handshake clichés",
+      "No more than 3 colours on one design"
+    ]
+  },
+  "pinterest": {
+    "account": "",
+    "note": "Search on Pinterest. Prefer recent, high-save pins with strong typography and clean layouts."
+  },
+  "skills": [
+    "Agent Reach",
+    "Pinterest / web search",
+    "Image generation"
+  ]
+}

@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' file: data:; style-src 'self' 'unsafe-inline';" />
+  <title>CREATEEZ</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <aside id="panel">
+    <header class="brandbar">
+      <div class="logo">CREATE<span>EZ</span></div>
+      <button id="openProject" class="ghost" title="Open another .createez project folder">Open project…</button>
+    </header>
+    <div class="project-name" id="projectName">–</div>
+
+    <nav class="tabs">
+      <button data-tab="brief" class="active">Brief</button>
+      <button data-tab="brand">Brand kit</button>
+      <button data-tab="refs">References</button>
+      <button data-tab="outputs">Outputs <span id="outCount" class="count"></span></button>
+    </nav>
+
+    <!-- BRIEF -->
+    <section id="tab-brief" class="tab active">
+      <label class="lbl">1 · What do you have?</label>
+      <div class="seg" id="inputType">
+        <button data-v="copy" class="active">Copy text</button>
+        <button data-v="image">Reference image</button>
+      </div>
+      <textarea id="copyText" rows="4" placeholder="Paste the copy / headline / event details…"></textarea>
+      <p id="imageHint" class="hint hidden">You'll paste the image into ChatGPT together with the brief. It will audit it first, then find better references.</p>
+
+      <label class="lbl">2 · Style preset</label>
+      <div id="presets" class="presets"></div>
+
+      <div class="row">
+        <div>
+          <label class="lbl">Format</label>
+          <select id="format">
+            <option>Instagram post · 4:5 (1080×1350)</option>
+            <option>Instagram square · 1:1 (1080×1080)</option>
+            <option>Story / Reel cover · 9:16 (1080×1920)</option>
+            <option>Carousel · 4:5, 5 slides</option>
+            <option>Poster · A4 portrait</option>
+          </select>
+        </div>
+        <div class="narrow">
+          <label class="lbl">Variations</label>
+          <input id="variations" type="number" min="1" max="8" value="3" />
+        </div>
+      </div>
+
+      <label class="lbl">Extra notes <span class="muted">(optional)</span></label>
+      <input id="notes" type="text" placeholder="e.g. Diwali vibe, mention 20% off" />
+
+      <button id="buildBrief" class="primary">Build brief</button>
+
+      <div id="briefBox" class="hidden">
+        <label class="lbl">Brief <span class="muted">— edit freely, then copy & paste into ChatGPT (Ctrl/Cmd+V)</span></label>
+        <textarea id="brief" rows="14"></textarea>
+        <button id="copyBrief" class="primary">Copy brief</button>
+      </div>
+    </section>
+
+    <!-- BRAND -->
+    <section id="tab-brand" class="tab">
+      <div id="brandView"></div>
+    </section>
+
+    <!-- REFERENCES -->
+    <section id="tab-refs" class="tab">
+      <div class="drop" data-sub="references">Drop reference images here</div>
+      <div class="actions"><button class="ghost" data-folder="references">Open folder</button></div>
+      <div class="grid" id="refsGrid"></div>
+    </section>
+
+    <!-- OUTPUTS -->
+    <section id="tab-outputs" class="tab">
+      <p class="hint">Images you download in ChatGPT land here automatically. You can also drop files in.</p>
+      <div class="drop" data-sub="outputs">Drop final designs here</div>
+      <div class="actions"><button class="ghost" data-folder="outputs">Open folder</button></div>
+      <div class="grid" id="outGrid"></div>
+    </section>
+
+    <div id="toast" class="toast"></div>
+  </aside>
+
+  <main id="chat">
+    <div class="toolbar">
+      <button id="back" title="Back">‹</button>
+      <button id="fwd" title="Forward">›</button>
+      <button id="reload" title="Reload">⟳</button>
+      <button id="home" title="New chat">New chat</button>
+      <span class="url" id="url">chatgpt.com</span>
+    </div>
+    <webview id="gpt" src="https://chatgpt.com/" partition="persist:chatgpt" allowpopups></webview>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
