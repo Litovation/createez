@@ -1,5 +1,6 @@
 ---
 name: Festive Pop
+skill: festive-pop
 description: Energetic, colourful, people-first event and festival posts.
 ---
 - Bright, saturated palette built around the brand colours; high energy.

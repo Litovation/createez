@@ -35,7 +35,7 @@ function parsePreset(file) {
     }
     body = m[2];
   }
-  return { id: path.basename(file, '.md'), name: meta.name || path.basename(file, '.md'), description: meta.description || '', body: body.trim() };
+  return { id: path.basename(file, '.md'), name: meta.name || path.basename(file, '.md'), description: meta.description || '', skill: (meta.skill || '').replace(/^\$/, ''), body: body.trim() };
 }
 
 function loadProject(dir) {
@@ -141,8 +141,25 @@ ipcMain.handle('images:add', (_e, sub, filePaths) => {
   if (!currentProjectDir) return [];
   const dir = path.join(currentProjectDir, sub === 'references' ? 'references' : 'outputs');
   fs.mkdirSync(dir, { recursive: true });
-  for (const p of filePaths) if (IMAGE_EXT.test(p)) fs.copyFileSync(p, uniquePath(dir, path.basename(p)));
-  return listImages(sub);
+  const added = [];
+  for (const p of filePaths) {
+    if (!IMAGE_EXT.test(p)) continue;
+    const target = uniquePath(dir, path.basename(p));
+    fs.copyFileSync(p, target);
+    added.push(target);
+  }
+  return added;
+});
+
+// Read project images as base64 so they can be attached in ChatGPT. Only files inside the open project.
+const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.svg': 'image/svg+xml' };
+ipcMain.handle('images:read', (_e, filePaths) => {
+  if (!currentProjectDir) return [];
+  const root = path.resolve(currentProjectDir) + path.sep;
+  return filePaths
+    .map((p) => path.resolve(p))
+    .filter((p) => p.startsWith(root) && IMAGE_EXT.test(p) && fs.existsSync(p))
+    .map((p) => ({ name: path.basename(p), mime: MIME[path.extname(p).toLowerCase()] || 'image/png', b64: fs.readFileSync(p).toString('base64') }));
 });
 
 ipcMain.handle('folder:open', (_e, sub) => {

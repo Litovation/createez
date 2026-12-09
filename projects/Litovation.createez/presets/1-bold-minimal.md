@@ -1,5 +1,6 @@
 ---
 name: Bold Minimal
+skill: bold-minimal
 description: Huge type, flat colour, one idea per slide.
 ---
 - Oversized headline (takes 40–60% of the canvas), tight letter spacing.

@@ -29,7 +29,11 @@
         <button data-v="image">Reference image</button>
       </div>
       <textarea id="copyText" rows="4" placeholder="Paste the copy / headline / event details…"></textarea>
-      <p id="imageHint" class="hint hidden">You'll paste the image into ChatGPT together with the brief. It will audit it first, then find better references.</p>
+      <div id="imageBox" class="hidden">
+        <div class="drop" data-sub="references" data-select="1">Drop the reference image here</div>
+        <p class="hint">ChatGPT will audit it first, then find better references. Selected images are attached when you send.</p>
+      </div>
+      <div id="attachRow" class="hint"></div>
 
       <label class="lbl">2 · Style preset</label>
       <div id="presets" class="presets"></div>
@@ -57,9 +61,11 @@
       <button id="buildBrief" class="primary">Build brief</button>
 
       <div id="briefBox" class="hidden">
-        <label class="lbl">Brief <span class="muted">— edit freely, then copy & paste into ChatGPT (Ctrl/Cmd+V)</span></label>
+        <label class="lbl">Brief <span class="muted">— edit freely, then send</span></label>
         <textarea id="brief" rows="14"></textarea>
-        <button id="copyBrief" class="primary">Copy brief</button>
+        <button id="sendBrief" class="primary">⚡ Send to ChatGPT</button>
+        <button id="copyBrief" class="ghost wide">Copy brief instead</button>
+        <p class="hint">Send fills ChatGPT's message box and attaches the selected images. You check it and press Enter.</p>
       </div>
     </section>
 
@@ -70,9 +76,10 @@
 
     <!-- REFERENCES -->
     <section id="tab-refs" class="tab">
-      <div class="drop" data-sub="references">Drop reference images here</div>
+      <div class="drop" data-sub="references" data-select="1">Drop reference images here</div>
+      <p class="hint">Click an image to select it. Selected images are attached when you send the brief.</p>
       <div class="actions"><button class="ghost" data-folder="references">Open folder</button></div>
-      <div class="grid" id="refsGrid"></div>
+      <div class="grid selectable" id="refsGrid"></div>
     </section>
 
     <!-- OUTPUTS -->

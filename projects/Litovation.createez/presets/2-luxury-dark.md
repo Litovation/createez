@@ -1,5 +1,6 @@
 ---
 name: Luxury Dark
+skill: luxury-dark
 description: Deep blacks, soft light, premium editorial feel.
 ---
 - Near-black backgrounds with soft directional light and subtle grain.

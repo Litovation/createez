@@ -3,8 +3,10 @@ const $$ = (s) => document.querySelectorAll(s);
 const api = window.createez;
 
 let project = null;
+const wv = document.querySelector('#gpt');
 let presetId = null;
 let inputType = 'copy';
+const selected = new Set(); // reference image paths to attach
 
 // ---------- helpers ----------
 function toast(msg) {
@@ -52,11 +54,21 @@ function markPreset() {
 async function refreshImages() {
   for (const [sub, grid] of [['references', '#refsGrid'], ['outputs', '#outGrid']]) {
     const imgs = await api.listImages(sub);
+    if (sub === 'references') {
+      const existing = new Set(imgs.map((i) => i.path));
+      for (const p of [...selected]) if (!existing.has(p)) selected.delete(p);
+    }
     $(grid).innerHTML = imgs.length
-      ? imgs.map((i) => `<img src="${fileUrl(i.path)}" title="${esc(i.name)}" />`).join('')
+      ? imgs.map((i) => `<img src="${fileUrl(i.path)}" title="${esc(i.name)}" data-path="${esc(i.path)}" class="${selected.has(i.path) ? 'sel' : ''}" />`).join('')
       : '<p class="empty">Nothing here yet.</p>';
     if (sub === 'outputs') $('#outCount').textContent = imgs.length ? `(${imgs.length})` : '';
   }
+  updateAttachRow();
+}
+
+function updateAttachRow() {
+  const n = selected.size;
+  $('#attachRow').innerHTML = n ? `📎 <b>${n}</b> reference image${n > 1 ? 's' : ''} will be attached` : '';
 }
 
 // ---------- brief ----------
@@ -74,6 +86,7 @@ function buildBrief() {
   const preset = project.presets.find((p) => p.id === presetId);
   const copy = $('#copyText').value.trim();
   if (inputType === 'copy' && !copy) { toast('Add the copy first'); $('#copyText').focus(); return; }
+  if (inputType === 'image' && !selected.size) { toast('Drop or select the reference image first'); return; }
 
   const input = inputType === 'copy'
     ? `Here is the copy to design with (keep wording exactly):\n"""\n${copy}\n"""`
@@ -88,6 +101,7 @@ function buildBrief() {
     variations: $('#variations').value || '3',
     preset_name: preset ? preset.name : 'No preset',
     preset_rules: preset ? preset.body : '-',
+    skill_line: preset?.skill ? `- Use the skill **$${preset.skill}** (it holds the trained version of this style; the rules below are a summary).` : '',
     notes: notes ? `- Notes: ${notes}` : '',
     brand: brandText(project.brand),
     skills: (project.skills || []).join('; ') || 'web search',
@@ -111,7 +125,7 @@ $$('.tabs button').forEach((b) => b.addEventListener('click', () => {
 $$('#inputType button').forEach((b) => b.addEventListener('click', () => {
   inputType = b.dataset.v;
   $$('#inputType button').forEach((x) => x.classList.toggle('active', x === b));
-  $('#imageHint').classList.toggle('hidden', inputType !== 'image');
+  $('#imageBox').classList.toggle('hidden', inputType !== 'image');
   $('#copyText').placeholder = inputType === 'copy' ? 'Paste the copy / headline / event details…' : 'Optional: copy or context for the new design…';
 }));
 
@@ -126,6 +140,75 @@ $('#brandView').addEventListener('click', (e) => {
 });
 
 $('#buildBrief').addEventListener('click', buildBrief);
+// Runs INSIDE the ChatGPT page: puts the brief in the message box and attaches images
+// via a normal paste event. It never presses send.
+function fillChatGPT(text, files) {
+  const box = document.querySelector('#prompt-textarea') ||
+    document.querySelector('form [contenteditable="true"], [data-type="unified-composer"] [contenteditable="true"]') ||
+    document.querySelector('textarea[name="prompt"]') ||
+    document.querySelector('textarea');
+  if (!box) return 'nobox';
+  box.focus();
+  const isField = box.tagName === 'TEXTAREA';
+  const current = () => (isField ? box.value : box.innerText) || '';
+  const probe = text.slice(0, 25);
+  const paste = (dt) => box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+
+  if (isField) {
+    box.setSelectionRange(box.value.length, box.value.length);
+    document.execCommand('insertText', false, text);
+    if (!current().includes(probe)) {
+      // React-controlled textarea: set the value natively, then tell React it changed
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, text);
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  } else {
+    const t = new DataTransfer();
+    t.setData('text/plain', text);
+    paste(t);
+    if (!current().includes(probe)) document.execCommand('insertText', false, text);
+  }
+  if (!current().includes(probe)) return 'notext';
+
+  if (files.length) {
+    const d = new DataTransfer();
+    for (const f of files) {
+      const bin = atob(f.b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      d.items.add(new File([bytes], f.name, { type: f.mime }));
+    }
+    paste(d);
+  }
+  return 'ok';
+}
+
+$('#sendBrief').addEventListener('click', async () => {
+  const text = $('#brief').value.trim();
+  if (!text) return;
+  const files = await api.readImages([...selected]);
+  let res = 'error';
+  try {
+    res = await wv.executeJavaScript(`(${fillChatGPT.toString()})(${JSON.stringify(text)}, ${JSON.stringify(files)})`, true);
+  } catch (err) { console.log('send failed', err); }
+  wv.focus();
+  if (res === 'ok') {
+    toast(files.length ? `Brief + ${files.length} image(s) in ChatGPT, press Enter` : 'Brief is in ChatGPT, press Enter');
+  } else {
+    await api.copy(text);
+    toast("Couldn't reach ChatGPT's box. Brief copied, press Ctrl/Cmd+V");
+  }
+});
+
+$('#refsGrid').addEventListener('click', (e) => {
+  const img = e.target.closest('img[data-path]');
+  if (!img) return;
+  const p = img.dataset.path;
+  selected.has(p) ? selected.delete(p) : selected.add(p);
+  img.classList.toggle('sel', selected.has(p));
+  updateAttachRow();
+});
+
 $('#copyBrief').addEventListener('click', async () => {
   await api.copy($('#brief').value);
   toast('Brief copied — paste it into ChatGPT');
@@ -147,7 +230,8 @@ $$('.drop').forEach((zone) => {
   zone.addEventListener('drop', async (e) => {
     e.preventDefault();
     zone.classList.remove('over');
-    await api.addImages(zone.dataset.sub, [...e.dataTransfer.files]);
+    const added = await api.addImages(zone.dataset.sub, [...e.dataTransfer.files]);
+    if (zone.dataset.select) added.forEach((p) => selected.add(p));
     refreshImages();
     toast('Saved to project');
   });
@@ -156,7 +240,6 @@ $$('.drop').forEach((zone) => {
 api.onOutputsChanged(() => { refreshImages(); toast('Saved to Outputs'); });
 
 // ChatGPT toolbar
-const wv = $('#gpt');
 $('#back').onclick = () => wv.canGoBack() && wv.goBack();
 $('#fwd').onclick = () => wv.canGoForward() && wv.goForward();
 $('#reload').onclick = () => wv.reload();
