@@ -45,5 +45,6 @@
     "Pinterest / web search",
     "Image generation"
   ],
-  "passMark": 80
+  "passMark": 80,
+  "promptsVersion": 2
 }

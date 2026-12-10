@@ -1,4 +1,4 @@
-# CREATEEZ (prototype v0.3, Windows)
+# CREATEEZ (prototype v0.4, Windows)
 
 A calm dark creative dashboard with ChatGPT tucked inside. **One click on a CREATEEZ button = one message filled and sent in ChatGPT.**
 You select the copy you like and click download on the images; they show up in the dashboard.
@@ -18,10 +18,13 @@ Download the Windows zip, extract, run `CREATEEZ.exe` (Windows may warn: More in
    on exact spots, type or dictate (mic = ChatGPT's own dictation) a note, then **Send edit** or press Enter.
    *Use in new design* attaches a sketch to your next Create › Generate.
 4. **Library:** Benchmarks (your quality bar), References, Sketches.
+5. **Brand kit:** edit colours, fonts, tone, do/don't and skills, then Save. Upload any file under Documents;
+   text files (.md, .txt) can be edited there and are added to every prompt.
 
 ## Project folder (`Documents/CREATEEZ/<name>.createez`)
 ```
 project.json   brand kit, pass mark, skills
+brand/         brand documents (guidelines etc.)
 presets/       one .md per style (skill: name links your ChatGPT skill)
 prompts/       copy.md, refs.md, generate.md, edit.md: the messages each button sends
 benchmarks/    references/    sketches/    outputs/

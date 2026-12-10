@@ -141,6 +141,24 @@ function pgMicButton(action) {
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 }
 
+// In page: did ChatGPT take the message? (box empty again, or a stop button / new user turn appeared)
+function pgWasSent() {
+  const box = document.querySelector('#prompt-textarea') ||
+    document.querySelector('form [contenteditable="true"], [data-type="unified-composer"] [contenteditable="true"]') ||
+    document.querySelector('textarea[name="prompt"]') || document.querySelector('textarea');
+  const text = box ? ((box.tagName === 'TEXTAREA' ? box.value : box.innerText) || '').trim() : '';
+  const stop = document.querySelector('button[data-testid="stop-button"], button[aria-label*="Stop" i]');
+  return !text || !!stop;
+}
+// In page: last resort, click the send button / submit the form by script.
+function pgSubmitScripted() {
+  const b = document.querySelector('#composer-submit-button, button[data-testid="send-button"], form button[aria-label*="Send" i]');
+  if (b && !b.disabled) { b.click(); return 'clicked'; }
+  const f = (document.querySelector('#prompt-textarea') || document.querySelector('textarea'))?.closest('form');
+  if (f) { f.requestSubmit(); return 'submitted'; }
+  return 'none';
+}
+
 function realClick(x, y) {
   x = Math.round(x); y = Math.round(y);
   wv.focus();
@@ -212,8 +230,21 @@ async function sendToChatGPT(text, paths = [], { send = true, clear = true } = {
     const t0 = Date.now();
     let btn = await inPage(pgSendButton);
     while ((!btn || !btn.enabled) && Date.now() - t0 < 120000) { await sleep(400); btn = await inPage(pgSendButton); }
-    if (btn && btn.enabled) realClick(btn.x, btn.y);
-    else { await inPage(pgFocusComposer); realKey('Enter'); }
+    // Try each way of sending until the message box empties (= ChatGPT took the message).
+    const attempts = [
+      async () => { if (btn && btn.enabled) realClick(btn.x, btn.y); },
+      async () => { await inPage(pgFocusComposer); realKey('Enter'); },
+      async () => { await inPage(pgSubmitScripted); },
+    ];
+    let sent = false;
+    for (const attempt of attempts) {
+      await sleep(250);
+      btn = await inPage(pgSendButton);
+      await attempt();
+      for (let i = 0; i < 10 && !sent; i++) { await sleep(200); sent = await inPage(pgWasSent); }
+      if (sent) break;
+    }
+    if (!sent) { toast('The message is in ChatGPT but did not send. Press Enter there.'); return true; }
 
     toast('Sent to ChatGPT.');
     attach.clear(); renderAttach(); refreshImages();   // attachments go with one message only
@@ -272,20 +303,82 @@ $('#presets').addEventListener('click', (e) => {
   job.presetId = b.dataset.id; renderPresets(); renderJob();
 });
 
+// ---------- brand kit (editable) ----------
 function renderBrand() {
   const b = project.brand || {};
-  const list = (a) => (a?.length ? `<ul>${a.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="empty">–</p>');
+  const colorRow = (c = { name: '', hex: '#888888' }) => `
+    <div class="color-row"><input type="color" value="${esc(c.hex)}" /><input class="c-name" value="${esc(c.name)}" placeholder="Name" />
+    <input class="c-hex" value="${esc(c.hex)}" /><button class="x-btn" title="Remove">✕</button></div>`;
   $('#brandView').innerHTML = `
-    <div class="card"><h3>Colours</h3><div class="swatches">${(b.colors || []).map((c) => `<div class="swatch" data-hex="${esc(c.hex)}"><i style="background:${esc(c.hex)}"></i>${esc(c.name)} <span class="muted">${esc(c.hex)}</span></div>`).join('')}</div></div>
-    <div class="card"><h3>Fonts</h3>Headline: <b>${esc(b.fonts?.headline)}</b><br/>Body: <b>${esc(b.fonts?.body)}</b></div>
-    <div class="card"><h3>Tone</h3>${esc(b.tone)}</div>
-    <div class="card"><h3>Do</h3>${list(b.dos)}</div>
-    <div class="card"><h3>Don't</h3>${list(b.donts)}</div>
-    <div class="card"><h3>Skills</h3>${list(project.skills)}</div>`;
+    <div class="card"><h3>Colours</h3><div id="colorRows">${(b.colors || []).map(colorRow).join('')}</div>
+      <button class="btn ghost sm" id="addColor">+ Add colour</button></div>
+    <div class="card"><h3>Fonts</h3>
+      <label class="lbl first">Headline</label><input id="fontHead" value="${esc(b.fonts?.headline)}" />
+      <label class="lbl">Body</label><input id="fontBody" value="${esc(b.fonts?.body)}" /></div>
+    <div class="card"><h3>Tone of voice</h3><textarea id="brandTone" rows="6">${esc(b.tone)}</textarea></div>
+    <div class="card"><h3>Do <span class="muted">· one per line</span></h3><textarea id="brandDos" rows="6">${esc((b.dos || []).join('\n'))}</textarea></div>
+    <div class="card"><h3>Don't <span class="muted">· one per line</span></h3><textarea id="brandDonts" rows="6">${esc((b.donts || []).join('\n'))}</textarea></div>
+    <div class="card"><h3>Skills <span class="muted">· one per line</span></h3><textarea id="brandSkills" rows="6">${esc((project.skills || []).join('\n'))}</textarea></div>`;
+  $('#addColor').onclick = () => { $('#colorRows').insertAdjacentHTML('beforeend', colorRow()); };
+  renderDocs();
 }
-$('#brandView').addEventListener('click', (e) => {
-  const s = e.target.closest('.swatch'); if (s) { api.copy(s.dataset.hex); toast(`Copied ${s.dataset.hex}`); }
+$('#brandView').addEventListener('input', (e) => {
+  const row = e.target.closest('.color-row'); if (!row) return;
+  if (e.target.type === 'color') row.querySelector('.c-hex').value = e.target.value;
+  if (e.target.classList.contains('c-hex') && /^#[0-9a-f]{6}$/i.test(e.target.value)) row.querySelector('input[type=color]').value = e.target.value;
 });
+$('#brandView').addEventListener('click', (e) => { if (e.target.closest('.color-row .x-btn')) e.target.closest('.color-row').remove(); });
+
+const lines = (sel) => $(sel).value.split('\n').map((x) => x.trim()).filter(Boolean);
+$('#saveBrand').onclick = async () => {
+  const brand = {
+    colors: [...$$('.color-row')].map((r) => ({ name: r.querySelector('.c-name').value.trim(), hex: r.querySelector('.c-hex').value.trim() })).filter((c) => c.name || c.hex),
+    fonts: { headline: $('#fontHead').value.trim(), body: $('#fontBody').value.trim() },
+    tone: $('#brandTone').value.trim(),
+    dos: lines('#brandDos'),
+    donts: lines('#brandDonts'),
+  };
+  const skills = lines('#brandSkills');
+  await api.saveBrand({ brand, skills });
+  project.brand = brand; project.skills = skills;
+  toast('Brand kit saved');
+};
+
+// Documents
+let openDoc = null;
+async function renderDocs(docs) {
+  project.brandDocs = docs || (await api.brandDocs());
+  $('#docList').innerHTML = project.brandDocs.length ? project.brandDocs.map((d) => `
+    <button class="doc ${openDoc === d.path ? 'active' : ''}" data-path="${esc(d.path)}"><svg viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z"/><path d="M14 2v5h6"/></svg>
+      <span>${esc(d.name)}<small>${d.isText ? 'Text · used in prompts' : 'File · click to open'} · ${Math.max(1, Math.round(d.size / 1024))} KB</small></span></button>`).join('')
+    : '<p class="empty">No documents yet.</p>';
+}
+function showDoc(d) {
+  openDoc = d ? d.path : null;
+  $('#docEditor').classList.toggle('hidden', !d);
+  if (d) { $('#docName').value = d.name; $('#docText').value = d.text || ''; }
+  renderDocs(project.brandDocs);
+}
+$('#docList').addEventListener('click', (e) => {
+  const b = e.target.closest('.doc'); if (!b) return;
+  const d = project.brandDocs.find((x) => x.path === b.dataset.path);
+  if (d.isText) showDoc(d); else api.openFile(d.path);
+});
+$('#newDoc').onclick = () => { showDoc({ name: 'new-notes.md', path: null, text: '# Notes\n\n' }); $('#docText').focus(); };
+$('#saveDoc').onclick = async () => {
+  const name = $('#docName').value.trim() || 'notes.md';
+  if (openDoc && !openDoc.endsWith(name)) await api.deleteBrandDoc(openDoc);   // renamed
+  const docs = await api.saveBrandDoc(name, $('#docText').value);
+  const saved = docs.find((d) => d.name === name || d.name === name + '.md');
+  openDoc = saved?.path || null;
+  renderDocs(docs); toast('Document saved');
+};
+$('#deleteDoc').onclick = async () => {
+  if (!openDoc) return showDoc(null);
+  if (!confirm('Delete this document?')) return;
+  const docs = await api.deleteBrandDoc(openDoc);
+  showDoc(null); renderDocs(docs);
+};
 
 $('#openProject').onclick = async () => {
   try { const p = await api.openProject(); if (p) { project = p; job = freshJob(); attach.clear(); renderProject(); goStep(1); toast(`Opened ${p.name}`); } }
@@ -353,17 +446,36 @@ $('#toStep2').onclick = () => {
 };
 
 // Step 2
-$('#askCopy').onclick = () => {
+// While waiting for copy, watch the clipboard: when the user clicks ChatGPT's copy icon under an option,
+// that text drops straight into "Approved copy". Only runs on this step, for up to 15 minutes.
+let clipWatch = null;
+function stopClipWatch() { clearInterval(clipWatch); clipWatch = null; $('#copyWatchNote').classList.add('hidden'); }
+async function startClipWatch() {
+  stopClipWatch();
+  let last = (await api.readClipboard()) || '';
+  const until = Date.now() + 15 * 60 * 1000;
+  $('#copyWatchNote').classList.remove('hidden');
+  clipWatch = setInterval(async () => {
+    if (job.step !== 2 || Date.now() > until) return stopClipWatch();
+    const now = ((await api.readClipboard()) || '').trim();
+    if (!now || now === last) return;
+    last = now;
+    if (now.length > 1200 || /^Write social media copy/.test(now)) return;   // ignore our own prompt / huge pastes
+    $('#approvedCopy').value = now;
+    toast('Copy brought in from ChatGPT. Approve it, or copy another option.');
+  }, 700);
+}
+$('#askCopy').onclick = async () => {
   const text = fill(project.prompts.copy, {
     project: project.name, topic: job.topic, format: $('#format').value,
     tone: project.brand?.tone || '', notes: '',
   });
-  sendToChatGPT(text);
+  if (await sendToChatGPT(text)) startClipWatch();
 };
 $('#approveCopy').onclick = () => {
   const c = $('#approvedCopy').value.trim();
   if (!c) return toast('Bring in or type the copy first.');
-  job.copy = c; goStep(3);
+  job.copy = c; stopClipWatch(); goStep(3);
 };
 
 // Step 3
@@ -393,6 +505,9 @@ function baseVars() {
     b.dos?.length ? '- Do: ' + b.dos.join('; ') : '',
     b.donts?.length ? "- Don't: " + b.donts.join('; ') : '',
   ].filter(Boolean).join('\n');
+  const docs = (project.brandDocs || []).filter((d) => d.isText && d.text?.trim());
+  let guide = docs.map((d) => `--- ${d.name} ---\n${d.text.trim()}`).join('\n\n');
+  if (guide.length > 6000) guide = guide.slice(0, 6000) + '\n…(trimmed)';
   return {
     project: project.name,
     copy: job.copy || '(No copy given: keep text minimal and invent no details.)',
@@ -403,7 +518,7 @@ function baseVars() {
     passmark: $('#passMark').value,
     benchmark_line: benchmarkLine(),
     variations: job.variations,
-    brand,
+    brand: guide ? `${brand}\n\nBRAND GUIDELINES (from the brand documents):\n${guide}` : brand,
   };
 }
 $('#findRefs').onclick = async () => {
@@ -537,14 +652,21 @@ $('#libTabs').addEventListener('click', (e) => { const b = e.target.closest('but
 $('#libFolder').onclick = () => api.openFolder(libSub);
 $$('[data-folder]').forEach((b) => (b.onclick = () => api.openFolder(b.dataset.folder)));
 
-// Drop zones
-function wireDrop(zone, onFiles) {
+// Drop zones: drag files in, or click to browse.
+function wireDrop(zone, onFiles, { accept = 'image/*', multiple = true } = {}) {
   zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('over'); });
   zone.addEventListener('dragleave', () => zone.classList.remove('over'));
   zone.addEventListener('drop', async (e) => { e.preventDefault(); zone.classList.remove('over'); await onFiles([...e.dataTransfer.files]); });
+  zone.addEventListener('click', () => {
+    const input = document.createElement('input');
+    input.type = 'file'; input.accept = accept; input.multiple = multiple;
+    input.onchange = () => input.files.length && onFiles([...input.files]);
+    input.click();
+  });
 }
 $$('.drop[data-sub]').forEach((z) => wireDrop(z, async (files) => { await api.addImages(z.dataset.sub, files); refreshImages(); toast('Saved to project'); }));
-wireDrop($('#refDrop'), async (files) => { const added = await api.addImages('references', files.slice(0, 1)); if (added[0]) setRefImage(added[0]); });
+wireDrop($('#refDrop'), async (files) => { const added = await api.addImages('references', files.slice(0, 1)); if (added[0]) setRefImage(added[0]); }, { multiple: false });
+wireDrop($('#docDrop'), async (files) => { const docs = await api.addBrandDocs(files); renderDocs(docs); toast('Added to brand documents'); }, { accept: '' });
 
 api.onOutputsChanged(() => { refreshImages(); toast('New image saved to your dashboard'); });
 
@@ -615,7 +737,7 @@ async function sendEdit() {
   if (Sketch.pins().some((p) => !p.text.trim())) return toast('Some pins have no comment yet.');
   const p = await saveSketch(true); if (!p) return;
   const ok = await sendToChatGPT(editMessage(), [p], { clear: !micUsed });
-  if (ok) { $('#editNote').value = ''; micUsed = false; $('#micBtn').classList.remove('live'); job.startedAt = Math.min(job.startedAt, Date.now()); }
+  if (ok) { $('#editNote').value = ''; micUsed = false; $('#micBtn').classList.remove('live'); $('#micBtn span').textContent = 'Dictate'; job.startedAt = Math.min(job.startedAt, Date.now()); }
 }
 $('#sendEdit').onclick = sendEdit;
 $('#editNote').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendEdit(); } });
@@ -630,6 +752,7 @@ $('#micBtn').onclick = async () => {
   if (!pos) return toast("Couldn't find ChatGPT's mic button. Make sure you're logged in.");
   realClick(pos.x, pos.y);
   $('#micBtn').classList.toggle('live', !live);
+  $('#micBtn span').textContent = live ? 'Dictate' : 'Stop';
   if (!live) { micUsed = true; toast('Mic is on in ChatGPT. Speak, then press the mic again.'); }
   else toast('Got it. Press Enter (or Send edit) to send.');
 };

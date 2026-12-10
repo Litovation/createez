@@ -13,6 +13,13 @@ contextBridge.exposeInMainWorld('createez', {
   openFolder: (sub) => ipcRenderer.invoke('folder:open', sub),
   copy: (text) => ipcRenderer.invoke('clipboard:write', text),
   copyImage: (path) => ipcRenderer.invoke('clipboard:image', path),
+  readClipboard: () => ipcRenderer.invoke('clipboard:read'),
+  saveBrand: (data) => ipcRenderer.invoke('brand:save', data),
+  brandDocs: () => ipcRenderer.invoke('brand:docs'),
+  addBrandDocs: (files) => ipcRenderer.invoke('brand:addDocs', files.map((f) => webUtils.getPathForFile(f))),
+  saveBrandDoc: (name, text) => ipcRenderer.invoke('brand:saveDoc', name, text),
+  deleteBrandDoc: (p) => ipcRenderer.invoke('brand:deleteDoc', p),
+  openFile: (p) => ipcRenderer.invoke('file:open', p),
   onOutputsChanged: (cb) => ipcRenderer.on('outputs-changed', (_e, p) => cb(p)),
   onAuthChanged: (cb) => ipcRenderer.on('auth-changed', (_e, loggedIn) => cb(loggedIn)),
 });

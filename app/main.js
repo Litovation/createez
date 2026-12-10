@@ -26,8 +26,25 @@ function defaultProjectDir() {
   // Installed app: projects live in Documents/CREATEEZ. Copy in any bundled files the user doesn't have yet
   // (never overwrites their own edits), so updates can add new prompts and folders.
   const target = path.join(app.getPath('documents'), 'CREATEEZ', name);
-  fs.cpSync(path.join(bundledProjectsDir(), name), target, { recursive: true, force: false, errorOnExist: false });
+  const source = path.join(bundledProjectsDir(), name);
+  fs.cpSync(source, target, { recursive: true, force: false, errorOnExist: false });
+  updatePrompts(source, target);
   return target;
+}
+
+// When an app update ships better prompts, replace the project's prompts once (the old ones are kept in a backup folder).
+function updatePrompts(source, target) {
+  try {
+    const bundled = JSON.parse(fs.readFileSync(path.join(source, 'project.json'), 'utf8'));
+    const manifest = path.join(target, 'project.json');
+    const mine = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    if ((mine.promptsVersion || 0) >= (bundled.promptsVersion || 0)) return;
+    const promptDir = path.join(target, 'prompts');
+    if (fs.existsSync(promptDir)) fs.cpSync(promptDir, path.join(target, `prompts-old-v${mine.promptsVersion || 1}`), { recursive: true });
+    fs.cpSync(path.join(source, 'prompts'), promptDir, { recursive: true, force: true });
+    mine.promptsVersion = bundled.promptsVersion;
+    fs.writeFileSync(manifest, JSON.stringify(mine, null, 2) + '\n');
+  } catch (err) { console.log('prompt update skipped', err.message); }
 }
 
 function parseFrontmatter(raw) {
@@ -63,9 +80,24 @@ function loadProject(dir) {
   }
 
   for (const sub of SUBS) fs.mkdirSync(path.join(dir, sub), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'brand'), { recursive: true });
   currentProjectDir = dir;
+  project.brandDocs = listBrandDocs();
   project.dir = dir;
   return project;
+}
+
+// ---- brand documents (guidelines, tone docs, PDFs…) in <project>/brand ----
+const TEXT_DOC = /\.(md|markdown|txt|json|csv)$/i;
+function listBrandDocs() {
+  if (!currentProjectDir) return [];
+  const dir = path.join(currentProjectDir, 'brand');
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).filter((f) => !f.startsWith('.')).sort().map((f) => {
+    const p = path.join(dir, f);
+    const isText = TEXT_DOC.test(f);
+    return { name: f, path: p, isText, size: fs.statSync(p).size, text: isText ? fs.readFileSync(p, 'utf8') : null };
+  });
 }
 
 const subDir = (sub) => path.join(currentProjectDir, SUBS.includes(sub) ? sub : 'outputs');
@@ -204,8 +236,38 @@ ipcMain.handle('sketch:layers', (_e, pngPath) => {
   return JSON.parse(fs.readFileSync(json, 'utf8'));
 });
 
+ipcMain.handle('brand:save', (_e, { brand, skills }) => {
+  if (!currentProjectDir) return false;
+  const manifest = path.join(currentProjectDir, 'project.json');
+  const data = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+  data.brand = brand;
+  data.skills = skills;
+  fs.writeFileSync(manifest, JSON.stringify(data, null, 2) + '\n');
+  return true;
+});
+ipcMain.handle('brand:docs', () => listBrandDocs());
+ipcMain.handle('brand:addDocs', (_e, filePaths) => {
+  if (!currentProjectDir) return [];
+  const dir = path.join(currentProjectDir, 'brand');
+  for (const p of filePaths) if (fs.existsSync(p) && fs.statSync(p).isFile()) fs.copyFileSync(p, uniquePath(dir, path.basename(p)));
+  return listBrandDocs();
+});
+ipcMain.handle('brand:saveDoc', (_e, name, text) => {
+  if (!currentProjectDir) return [];
+  const safe = path.basename(String(name || 'brand-notes.md')).replace(/[^\w\-. ]+/g, '') || 'brand-notes.md';
+  const p = path.join(currentProjectDir, 'brand', TEXT_DOC.test(safe) ? safe : safe + '.md');
+  fs.writeFileSync(p, text ?? '');
+  return listBrandDocs();
+});
+ipcMain.handle('brand:deleteDoc', (_e, p) => {
+  if (insideProject(p) && path.dirname(path.resolve(p)) === path.resolve(currentProjectDir, 'brand')) fs.rmSync(p, { force: true });
+  return listBrandDocs();
+});
+ipcMain.handle('file:open', (_e, p) => { if (insideProject(p)) shell.openPath(p); });
+
 ipcMain.handle('folder:open', (_e, sub) => { if (currentProjectDir) shell.openPath(sub ? subDir(sub) : currentProjectDir); });
 ipcMain.handle('clipboard:write', (_e, text) => { clipboard.writeText(text); return true; });
+ipcMain.handle('clipboard:read', () => clipboard.readText());
 ipcMain.handle('clipboard:image', (_e, p) => {
   if (!insideProject(p) || !IMAGE_EXT.test(p) || !fs.existsSync(p)) return false;
   const img = nativeImage.createFromPath(p);
