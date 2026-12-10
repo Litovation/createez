@@ -130,7 +130,8 @@ function loadProject(dir) {
   const onDark = pick(/dark|white|reverse|negative/i), onLight = logos.filter((f) => !onDark.includes(f));
   const pngFirst = (a) => a.find((f) => /\.png$/i.test(f)) || a[0] || null;
   const svgFirst = (a) => a.find((f) => /\.svg$/i.test(f)) || a[0] || null;
-  project.logo = { attach: !!project.logo?.attach, light: pngFirst(onLight), dark: pngFirst(onDark), showLight: svgFirst(onLight), showDark: svgFirst(onDark) };
+  project.logo = { attach: !!project.logo?.attach, light: pngFirst(onLight), dark: pngFirst(onDark), showLight: svgFirst(onLight), showDark: svgFirst(onDark),
+    all: logos.filter((f) => /\.(png|jpe?g|webp)$/i.test(f)) };   // every raster version: sent together, ChatGPT picks the one that fits
 
   const research = path.join(dir, 'research.md');
   project.research = fs.existsSync(research) ? fs.readFileSync(research, 'utf8') : '';

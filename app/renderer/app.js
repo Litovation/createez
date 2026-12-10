@@ -34,7 +34,7 @@ function experimentPreset() {
   return {
     id: EXP_ID, name: 'Experiment', experiment: true,
     description: 'Random new direction. Benchmarks are the bar only; must beat all of them.',
-    benchmarks: bench.slice(0, 6), character: '', text: '',
+    benchmarks: bench.slice(0, 6), character: project?.characters?.[0]?.id || '', text: '',
     role: 'QUALITY BAR ONLY. Do not copy or imitate its layout, scene, composition, props, colour arrangement, characters, type, text or numbers. The new design must look like none of these images and be clearly more professional and polished than every one of them.',
     body: [
       '- Invent a fresh concept and composition of your own that is NOT in any benchmark: a different layout, camera angle, scene and visual idea.',
@@ -695,7 +695,7 @@ async function renderBench() {
   const p = preset();
   benchImages = job.type === 'image' && job.imagePath ? [{ path: job.imagePath }] : styleBench(p).map((path) => ({ path }));
   $('#benchNote').textContent = job.type === 'image' ? 'your reference image: we beat it'
-    : p?.experiment ? `${benchImages.length}, one from each style: the bar to beat, never to copy`
+    : p?.experiment ? `${benchImages.length} shown for you only: not sent, so ChatGPT invents something new`
     : p?.benchmarks?.length ? `${benchImages.length} from the ${p.name} style` : `${benchImages.length} from Library › Benchmarks`;
   const chars = project.characters || [];
   $('#charOpt').classList.toggle('hidden', !chars.length);
@@ -715,8 +715,9 @@ $('#textMode').addEventListener('click', (e) => { const b = e.target.closest('bu
 function syncTextMode() { const m = textModeFor(preset()); $$('#textMode button').forEach((x) => x.classList.toggle('active', x.dataset.t === m)); }
 function benchmarkLine() {
   if (job.type === 'image') return 'The attached reference image is the benchmark. Create something clearly better than it.';
+  if (preset()?.experiment) return 'Experiment: no benchmark images are attached on purpose. Invent something new that looks like none of this brand\'s past posts and is more professional than all of them.';
   if (ownRefs()) return 'My references lead the layout and look (no benchmark images this time). Finish it at top agency quality, better than the references.';
-  if (preset()?.experiment && benchImages.length) return 'The benchmark images are the bar to beat: the result must look like none of them and be more professional than all of them.';
+
   if (benchImages.length) return 'The attached benchmark image(s) set the quality bar.';
   return 'No benchmark images attached: aim for top-tier Pinterest / Behance quality for this style.';
 }
@@ -743,10 +744,10 @@ function baseVars() {
     text_block: textBlock(job.copy, textModeFor(p)),
     text_rule: textModeFor(p) === 'free'
       ? 'No text and no logo in the artwork: render no letters, words, numbers or logos; leave clean space for the quoted lines, which are added later in layout with the logo.'
-      : 'Text is exact and verbatim: render each quoted line once, in order, spelled exactly as written. No other words, no labels like "HEADLINE" or "CTA", no duplicate text, no watermark.',
+      : 'Text is exact and verbatim: render each quoted line once, in order, spelled exactly as written, drawn INSIDE the image in the same image generation (never a text-free image with text added later by code or editing; this overrides any earlier "no text" rule). No other words, no labels like "HEADLINE" or "CTA", no duplicate text, no watermark.',
     character_block: (() => { const c = activeCharacter(); return c ? `CHARACTER: ${c.name} (the CHARACTER MASTER image is the identity lock)\n${c.spec || ''}\nKeep the identity exactly. Do not redesign the character.`.trim() : ''; })(),
     research_rules: project.research?.trim() ? `\nRESEARCH RULES (follow these when searching and scoring):\n${project.research.trim()}\n` : '',
-    refs_line: (job.benchSent && !preset()?.experiment ? `- Layout: use the Pinterest references you picked earlier in this chat (they passed ${$('#passMark').value}%). They are the layout source.\n` : '') + `- Quality bar: ${benchmarkLine()}`,
+    refs_line: (job.refsPicked && !preset()?.experiment ? `- Layout: use the Pinterest references you picked earlier in this chat (they passed ${$('#passMark').value}%). They are the layout source.\n` : '') + `- Quality bar: ${benchmarkLine()}`,
     text_details: textModeFor(p) === 'free'
       ? '- Keep the planned copy area clean, calm and big enough for the lines above.'
       : '- Clear hierarchy: headline, then subline, then details, then CTA. Text 100% readable at phone size.',
@@ -766,8 +767,8 @@ $('#findRefs').onclick = async () => {
   const ok = await sendToChatGPT(fill(project.prompts.refs, baseVars()), designFiles({ refsOnly: true }).map((x) => x.path));
   if (ok) job.benchSent = true;
 };
-$('#refsOk').onclick = () => goStep(4);
-$('#skipRefs').onclick = () => goStep(4);
+$('#refsOk').onclick = () => { job.refsPicked = true; renderJob(); goStep(4); };
+$('#skipRefs').onclick = () => { job.refsPicked = false; renderJob(); goStep(4); };
 
 // Step 4
 $('#variations').addEventListener('click', (e) => {
@@ -801,11 +802,19 @@ const styleBench = (p) => (p?.experiment ? p.benchmarks : p?.benchmarks?.length 
 function logoFiles() {
   const l = project?.logo || {};
   if (!(job.useLogo ?? l.attach)) return [];
-  return [[l.light, 'official logo for light backgrounds'], [l.dark, 'official logo for dark backgrounds']].filter(([f]) => f && RASTER.test(f));
+  const all = l.all?.length ? l.all : [l.light, l.dark].filter(Boolean);
+  const kind = (f) => (/dark|white|reverse|negative/i.test(f.split(/[\\/]/).pop()) ? 'for dark backgrounds'
+    : /light/i.test(f.split(/[\\/]/).pop()) ? 'for light backgrounds' : 'alternative version');
+  return all.filter((f) => RASTER.test(f)).map((f) => [f, `official logo ${kind(f)}`]);
+}
+// One logo, the one that stands out on its background.
+function logoRule(files) {
+  if (!files.some((x) => /official logo/.test(x.role))) return '';
+  return '\n- LOGO: use exactly ONE of the logo images, the one with the strongest contrast against the area behind it (light or pastel area: the light-background logo; dark or purple area: the dark-background logo). It must be clearly readable at phone size: never low contrast, never yellow on pastel, never dark on dark.';
 }
 // The user's own references (attached images, or Pinterest picks earlier in the chat) lead the layout.
 // Then the zip's benchmark images are NOT attached, so ChatGPT isn't torn between two sets of images.
-const ownRefs = () => !preset()?.experiment && (attach.size > 0 || job.benchSent);
+const ownRefs = () => attach.size > 0 || !!job.refsPicked;
 function designFiles({ bulk = false, refsOnly = false } = {}) {
   const list = [];
   const add = (path, role) => { if (path && !list.some((x) => x.path === path)) list.push({ path, role }); };
@@ -813,9 +822,9 @@ function designFiles({ bulk = false, refsOnly = false } = {}) {
   const ch = refsOnly ? null : activeCharacter();
   if (ch) add(ch.master, `CHARACTER MASTER for ${ch.name}: keep the identity exactly (face, silhouette, outfit, colours, proportions). Do not redesign the character.`);
   if (!bulk && job.type === 'image' && job.imagePath) add(job.imagePath, 'the reference design: make a clearly better design with the same purpose. Do not copy it.');
-  else if (bulk || refsOnly || !ownRefs()) for (const b of styleBench(p)) add(b, p?.experiment ? `BENCHMARK, ${p.role}` : p?.role ? `STYLE benchmark for ${p.name}: ${p.role}` : 'benchmark: the quality bar for layout and finish. Match or beat it; do not copy its content, text or numbers.');
+  else if (!p?.experiment && (bulk || refsOnly || !ownRefs())) for (const b of styleBench(p)) add(b, p?.experiment ? `BENCHMARK, ${p.role}` : p?.role ? `STYLE benchmark for ${p.name}: ${p.role}` : 'benchmark: the quality bar for layout and finish. Match or beat it; do not copy its content, text or numbers.');
   // No text = no logo either.
-  if (!refsOnly && textModeFor(p) !== 'free') for (const [f, what] of logoFiles()) add(f, `${what}: reproduce exactly as given, do not redraw, recolour or distort. Use the one that suits the background, small, per the brand rules.`);
+  if (!refsOnly && textModeFor(p) !== 'free') for (const [f, what] of logoFiles()) add(f, `${what}: place it inside the image in this same generation, as close to the original as possible (no recolouring or distortion).`);
   if (!bulk && !refsOnly) for (const a of attach) add(a, 'my sketch / reference: follow its layout and composition, not its rough look.');
   return list;
 }
@@ -833,12 +842,12 @@ function rolesText(list) {
 const textModeFor = (p) => job.textMode || p?.text || project?.defaults?.text || 'exact';
 function textBlock(copy, mode) {
   if (mode === 'free') return `TEXT AND LOGO: none. Render no letters, words, numbers or logos in the artwork (the logo is added later too). Leave clean, calm space for this copy, which is added later in layout:\n${textSpec(copy)}`;
-  return `TEXT (exact, verbatim; render each line once, in this order, spelled exactly as written)\n${textSpec(copy)}\nNo other words. Never print labels like "HEADLINE" or "CTA". No duplicate text, no watermark, no invented dates, prices or facts.`;
+  return `TEXT (exact, verbatim; render each line once, in this order, spelled exactly as written). Draw the text${logoFiles().length ? ' and the logo' : ''} INSIDE the image, in this same image generation. Do not make a text-free image and do not add text or logo afterwards with code, Python or editing. This overrides any earlier "no text" or "add copy later" rule.\n${textSpec(copy)}\nNo other words. Never print labels like "HEADLINE" or "CTA". No duplicate text, no watermark, no invented dates, prices or facts.`;
 }
 function generateMessage() {
   const vars = baseVars();
   const files = designFiles();
-  vars.image_roles = rolesText(files) + (files.length > 1
+  vars.image_roles = rolesText(files) + logoRule(files) + (files.length > 1
     ? '\n- If images disagree: the character master decides the character; my references decide layout and composition; the brand kit decides colours and type. Never copy text or numbers from any image.'
     : '');
   vars.attachments_line = '';
@@ -882,7 +891,7 @@ function renderJob() {
     ['Pass mark', `${$('#passMark').value}%`],
     ['Variations', job.variations],
     ['Text', textModeFor(preset()) === 'free' ? 'No text, no logo (space left)' : 'Exact copy'],
-    ['Layout from', job.type === 'image' ? 'Your reference image' : ownRefs() ? 'Your references (benchmarks not sent)' : preset()?.experiment ? 'New idea (benchmarks = bar only)' : 'Style benchmarks'],
+    ['Layout from', job.type === 'image' ? 'Your reference image' : ownRefs() ? 'Your references (benchmarks not sent)' : preset()?.experiment ? 'New idea (no benchmarks sent)' : 'Style benchmarks'],
     ['Character', activeCharacter()?.name || ''],
     ['Attached', attach.size ? `${attach.size} image(s)` : ''],
   ].filter(([, v]) => v);
@@ -1356,7 +1365,7 @@ $('#queue').addEventListener('click', (e) => {
 });
 
 function itemText(it, mode = 'exact') {
-  const tb = (t) => (mode === 'free' ? `NO TEXT in the artwork; leave clean space for:\n${textSpec(t)}` : `TEXT (exact, render once each):\n${textSpec(t)}`);
+  const tb = (t) => (mode === 'free' ? `NO TEXT and NO LOGO in the artwork; leave clean space for:\n${textSpec(t)}` : `TEXT (exact, render once each, drawn inside the image in this same generation; no text added later by code):\n${textSpec(t)}`);
   const head = `${TYPE_LABEL[it.type]} ${it.n}${it.title ? `: ${it.title}` : ''}, ${SIZE[it.type]}.`;
   if (it.type === 'carousel') {
     return `${head}\nMake ${it.slides.length} SEPARATE images, one per slide, in order. Same layout system on every slide.\n\n` +
@@ -1370,7 +1379,7 @@ async function sendItem(i) {
   const prevPreset = job.presetId, prevText = job.textMode; job.presetId = pr?.id; job.textMode = bulkTextMode;
   generalBench = (await api.listImages('benchmarks')).map((i) => i.path);
   const firstFiles = !plan.started ? designFiles({ bulk: true }) : [];
-  const vars = { ...baseVars(), item: itemText(it, textModeFor(pr)), image_roles: rolesText(firstFiles) };
+  const vars = { ...baseVars(), item: itemText(it, textModeFor(pr)), image_roles: rolesText(firstFiles) + logoRule(firstFiles) };
   job.presetId = prevPreset; job.textMode = prevText;
   const first = !plan.started;
   const msg = fill(project.prompts[first ? 'bulk-start' : 'bulk-item'], vars);
