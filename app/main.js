@@ -141,6 +141,10 @@ function loadProject(dir) {
   project.brandDocs = listBrandDocs();
   project.dir = dir;
   saveSettings({ lastProject: dir });
+  // Skills: the names in project.json plus every skill zip in chatgpt/skills/ (so the pack's skills always show up).
+  const skillDir = path.join(dir, 'chatgpt', 'skills');
+  const zipped = fs.existsSync(skillDir) ? fs.readdirSync(skillDir).filter((f) => /\.zip$/i.test(f)).map((f) => path.basename(f, path.extname(f))) : [];
+  project.skills = [...new Set([...(Array.isArray(project.skills) ? project.skills : []), ...zipped].map((k) => String(k).trim()).filter(Boolean))];
   return project;
 }
 
