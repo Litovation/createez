@@ -46,7 +46,7 @@
     "Image generation"
   ],
   "passMark": 80,
-  "promptsVersion": 7,
+  "promptsVersion": 8,
   "logo": {
     "attach": false
   }

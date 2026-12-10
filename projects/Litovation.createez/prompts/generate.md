@@ -1,6 +1,6 @@
-USE: {{format}} for **{{project}}** (Instagram). Make **{{variations}}** variation(s): V1, V2… each a clearly different layout direction, each its own separate image.
+USE: {{format}} for {{project}}. {{variations}} variation(s), each a different layout, each a separate finished image.
 
-IMAGE ROLES
+IMAGES
 {{image_roles}}
 
 {{text_block}}
@@ -8,16 +8,11 @@ IMAGE ROLES
 {{character_block}}
 
 STYLE: {{preset_name}}
-{{skill_line}}
 {{preset_rules}}
+{{skill_line}}
 
-BRAND KIT (must follow; colours are exact hex)
-{{brand}}
+BRAND: palette {{palette}} (exact hex; one dominant colour, one accent). Tone: {{tone}}
 
-DETAILS
-- Grid-aligned, safe margin at least 8% on every side.
-{{text_details}}
+QUALITY: {{benchmark_line}}
 {{refs_line}}
-- Neutral white balance, no yellow or sepia cast; brand colours stay true to their hex.
-
-OUTPUT: {{format}}. Use this spec as written when generating (don't shorten or rewrite it). Generate now.
+One hero, 8% safe margin, neutral white balance, no watermark, no invented facts.

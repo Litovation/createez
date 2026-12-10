@@ -743,11 +743,13 @@ function baseVars() {
     text_spec: textSpec(job.copy),
     text_block: textBlock(job.copy, textModeFor(p)),
     text_rule: textModeFor(p) === 'free'
-      ? 'No text and no logo in the artwork: render no letters, words, numbers or logos; leave clean space for the quoted lines, which are added later in layout with the logo.'
-      : 'Text is exact and verbatim: render each quoted line once, in order, spelled exactly as written, drawn INSIDE the image in the same image generation (never a text-free image with text added later by code or editing; this overrides any earlier "no text" rule). No other words, no labels like "HEADLINE" or "CTA", no duplicate text, no watermark.',
-    character_block: (() => { const c = activeCharacter(); return c ? `CHARACTER: ${c.name} (the CHARACTER MASTER image is the identity lock)\n${c.spec || ''}\nKeep the identity exactly. Do not redesign the character.`.trim() : ''; })(),
+      ? 'No text and no logo in the image: leave a clean area for the quoted lines (added later).'
+      : 'Draw the quoted lines inside the image, exactly as written, each once, no other words (never added later by code). ' + typeSpec(),
+    character_block: (() => { const c = activeCharacter(); return c ? `CHARACTER: ${c.name} exactly as the master image (face, head, hair or headwear, outfit, colours, proportions). Never redesign.` : ''; })(),
+    palette: (project.brand?.colors || []).map((c) => `${c.name} ${c.hex}`).join(', ') || 'brand colours',
     research_rules: project.research?.trim() ? `\nRESEARCH RULES (follow these when searching and scoring):\n${project.research.trim()}\n` : '',
-    refs_line: (job.refsPicked && !preset()?.experiment ? `- Layout: use the Pinterest references you picked earlier in this chat (they passed ${$('#passMark').value}%). They are the layout source.\n` : '') + `- Quality bar: ${benchmarkLine()}`,
+    refs_line: job.refsPicked && !preset()?.experiment ? 'Layout: from the Pinterest references I picked above in this chat.' : '',
+    tone: project.brand?.tone || '',
     text_details: textModeFor(p) === 'free'
       ? '- Keep the planned copy area clean, calm and big enough for the lines above.'
       : '- Clear hierarchy: headline, then subline, then details, then CTA. Text 100% readable at phone size.',
@@ -802,15 +804,10 @@ const styleBench = (p) => (p?.experiment ? p.benchmarks : p?.benchmarks?.length 
 function logoFiles() {
   const l = project?.logo || {};
   if (!(job.useLogo ?? l.attach)) return [];
-  const all = l.all?.length ? l.all : [l.light, l.dark].filter(Boolean);
-  const kind = (f) => (/dark|white|reverse|negative/i.test(f.split(/[\\/]/).pop()) ? 'for dark backgrounds'
-    : /light/i.test(f.split(/[\\/]/).pop()) ? 'for light backgrounds' : 'alternative version');
-  return all.filter((f) => RASTER.test(f)).map((f) => [f, `official logo ${kind(f)}`]);
-}
-// One logo, the one that stands out on its background.
-function logoRule(files) {
-  if (!files.some((x) => /official logo/.test(x.role))) return '';
-  return '\n- LOGO: use exactly ONE of the logo images, the one with the strongest contrast against the area behind it (light or pastel area: the light-background logo; dark or purple area: the dark-background logo). It must be clearly readable at phone size: never low contrast, never yellow on pastel, never dark on dark.';
+  const all = (l.all?.length ? l.all : [l.light, l.dark].filter(Boolean)).filter((f) => RASTER.test(f));
+  const kind = (f) => { const n = f.split(/[\\/]/).pop(); return /dark|white|reverse|negative/i.test(n) ? 'dark-bg' : /light/i.test(n) ? 'light-bg' : 'one-colour'; };
+  const kinds = all.map(kind).join(', ');
+  return all.map((f) => [f, `official logo versions (${kinds}): use ONE, the one with the strongest contrast where it sits; exact shape and colours, small, clearly readable`]);
 }
 // The user's own references (attached images, or Pinterest picks earlier in the chat) lead the layout.
 // Then the zip's benchmark images are NOT attached, so ChatGPT isn't torn between two sets of images.
@@ -820,12 +817,12 @@ function designFiles({ bulk = false, refsOnly = false } = {}) {
   const add = (path, role) => { if (path && !list.some((x) => x.path === path)) list.push({ path, role }); };
   const p = preset();
   const ch = refsOnly ? null : activeCharacter();
-  if (ch) add(ch.master, `CHARACTER MASTER for ${ch.name}: keep the identity exactly (face, silhouette, outfit, colours, proportions). Do not redesign the character.`);
+  if (ch) add(ch.master, `${ch.name} character master: identity lock`);
   if (!bulk && job.type === 'image' && job.imagePath) add(job.imagePath, 'the reference design: make a clearly better design with the same purpose. Do not copy it.');
-  else if (!p?.experiment && (bulk || refsOnly || !ownRefs())) for (const b of styleBench(p)) add(b, p?.experiment ? `BENCHMARK, ${p.role}` : p?.role ? `STYLE benchmark for ${p.name}: ${p.role}` : 'benchmark: the quality bar for layout and finish. Match or beat it; do not copy its content, text or numbers.');
+  else if (!p?.experiment && (bulk || refsOnly || !ownRefs())) for (const b of styleBench(p)) add(b, p?.experiment ? `BENCHMARK, ${p.role}` : p?.role ? `style benchmark: ${p.role}` : 'benchmark: quality bar only; do not copy its content, text or numbers');
   // No text = no logo either.
-  if (!refsOnly && textModeFor(p) !== 'free') for (const [f, what] of logoFiles()) add(f, `${what}: place it inside the image in this same generation, as close to the original as possible (no recolouring or distortion).`);
-  if (!bulk && !refsOnly) for (const a of attach) add(a, 'my sketch / reference: follow its layout and composition, not its rough look.');
+  if (!refsOnly && textModeFor(p) !== 'free') for (const [f, what] of logoFiles()) add(f, what);
+  if (!bulk && !refsOnly) for (const a of attach) add(a, 'my reference: follow its layout and composition');
   return list;
 }
 function rolesText(list) {
@@ -840,16 +837,19 @@ function rolesText(list) {
 }
 // Text mode: exact copy rendered in the image, or no text (space left for the copy, added later in layout).
 const textModeFor = (p) => job.textMode || p?.text || project?.defaults?.text || 'exact';
+// Type spec: what a senior designer would set. Short on purpose (long prompts make generic results).
+function typeSpec() {
+  const f = project.brand?.fonts || {};
+  return `TYPE: headline in ${f.headline || 'a clean modern sans'}, other lines in ${f.body || 'the same family, lighter'}. Set it like a senior editorial designer: one clear size jump, natural tight leading, even kerning, sentence case, aligned to one margin with the logo, on a calm area with strong contrast. No outline, shadow, glow or gradient on the type unless the style asks for it. Never a generic template look.`;
+}
 function textBlock(copy, mode) {
-  if (mode === 'free') return `TEXT AND LOGO: none. Render no letters, words, numbers or logos in the artwork (the logo is added later too). Leave clean, calm space for this copy, which is added later in layout:\n${textSpec(copy)}`;
-  return `TEXT (exact, verbatim; render each line once, in this order, spelled exactly as written). Draw the text${logoFiles().length ? ' and the logo' : ''} INSIDE the image, in this same image generation. Do not make a text-free image and do not add text or logo afterwards with code, Python or editing. This overrides any earlier "no text" or "add copy later" rule.\n${textSpec(copy)}\nNo other words. Never print labels like "HEADLINE" or "CTA". No duplicate text, no watermark, no invented dates, prices or facts.`;
+  if (mode === 'free') return `TEXT AND LOGO: none. No letters, words, numbers or logos in the image. Leave a clean area for these lines (added later):\n${textSpec(copy)}`;
+  return `TEXT: draw these lines inside the image, exactly as written, each once, no other words:\n${textSpec(copy)}\n${typeSpec()}\nText${logoFiles().length ? ' and logo are' : ' is'} part of this same image: never a text-free image with text added later by code.`;
 }
 function generateMessage() {
   const vars = baseVars();
   const files = designFiles();
-  vars.image_roles = rolesText(files) + logoRule(files) + (files.length > 1
-    ? '\n- If images disagree: the character master decides the character; my references decide layout and composition; the brand kit decides colours and type. Never copy text or numbers from any image.'
-    : '');
+  vars.image_roles = rolesText(files) + (attach.size ? '\n- Character from the master, layout from my references, colours and type from the brand.' : '');
   vars.attachments_line = '';
   return fill(project.prompts.generate, vars);
 }
@@ -1379,7 +1379,7 @@ async function sendItem(i) {
   const prevPreset = job.presetId, prevText = job.textMode; job.presetId = pr?.id; job.textMode = bulkTextMode;
   generalBench = (await api.listImages('benchmarks')).map((i) => i.path);
   const firstFiles = !plan.started ? designFiles({ bulk: true }) : [];
-  const vars = { ...baseVars(), item: itemText(it, textModeFor(pr)), image_roles: rolesText(firstFiles) + logoRule(firstFiles) };
+  const vars = { ...baseVars(), item: itemText(it, textModeFor(pr)), image_roles: rolesText(firstFiles) };
   job.presetId = prevPreset; job.textMode = prevText;
   const first = !plan.started;
   const msg = fill(project.prompts[first ? 'bulk-start' : 'bulk-item'], vars);
