@@ -19,4 +19,4 @@ BRAND KIT (must follow)
 STYLE RULES: {{preset_name}}
 {{preset_rules}}
 
-Text must be spelled exactly as in COPY. Generate the {{variations}} variations now, one image each.
+Text must be spelled exactly as in COPY. Never print labels such as "HEADLINE" or "CTA" on the design. Generate the {{variations}} variations now, one image each.

@@ -127,6 +127,12 @@ function setupChatSession() {
     });
   });
 
+  // ChatGPT may use the microphone (its dictation button), the clipboard (its copy buttons) and fullscreen.
+  const CHATGPT = /^https:\/\/([a-z0-9-]+\.)*chatgpt\.com(\/|$)/;
+  const ALLOWED = new Set(['media', 'clipboard-sanitized-write', 'fullscreen']);
+  ses.setPermissionRequestHandler((wc, permission, cb, details) => cb(ALLOWED.has(permission) && CHATGPT.test(details.requestingUrl || wc.getURL() || '')));
+  ses.setPermissionCheckHandler((_wc, permission, origin) => ALLOWED.has(permission) && CHATGPT.test(origin || ''));
+
   // Tell the dashboard when the user logs in or out, so it can tuck ChatGPT away after login.
   ses.cookies.on('changed', (_e, cookie, _cause, removed) => {
     if (isLoggedInCookie(cookie) && mainWindow) mainWindow.webContents.send('auth-changed', !removed);

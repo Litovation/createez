@@ -5,10 +5,11 @@ Format: {{format}}
 Brand tone: {{tone}}
 {{notes}}
 
-Give me 3 options. For each option:
-- Headline (max 8 words)
-- Subline (one line)
-- Details (date / time / place / offer, only if the scenario has them; never invent facts)
-- CTA (2–4 words)
+Give me 3 options. Each option has:
+- a headline (max 8 words)
+- a subline (one line)
+- details (date / time / place / offer, only if the scenario has them; never invent facts)
+- a CTA (2–4 words)
 
-Put each option in its own code block so I can copy it cleanly. No explanations.
+Write each option in its own code block, **exactly as it should appear on the design**: plain lines, one per line,
+with NO labels (no "Headline:", "CTA:" etc.). No explanations.

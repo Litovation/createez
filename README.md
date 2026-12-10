@@ -1,7 +1,7 @@
-# CREATEEZ (prototype v0.2, Windows)
+# CREATEEZ (prototype v0.3, Windows)
 
-A dark, Midjourney-style creative dashboard with ChatGPT tucked inside. The app **guides, fills and saves**.
-You stay in charge: you press Enter in ChatGPT, select the copy you like and click download on the images.
+A calm dark creative dashboard with ChatGPT tucked inside. **One click on a CREATEEZ button = one message filled and sent in ChatGPT.**
+You select the copy you like and click download on the images; they show up in the dashboard.
 No API: it uses your own ChatGPT plan.
 
 ## Use it
@@ -13,16 +13,17 @@ Download the Windows zip, extract, run `CREATEEZ.exe` (Windows may warn: More in
    2. **Copy** (scenario only): *Ask ChatGPT for copy* → select the option you like in ChatGPT → *Use selected text* → *Copy approved*.
    3. **References:** style, format, pass mark. *Find references in ChatGPT* searches Pinterest (log in to Pinterest in the same drawer), scores against your benchmark and keeps the best 3.
    4. **Generate:** choose variations, attach sketches/images, *Generate in ChatGPT*.
-   5. **Results:** click download on images in ChatGPT; they appear here. Pick, Refine or Paint on them.
-3. **Canvas:** sketch with the mouse or paint on any image. Every stroke is a layer (hide, move, reorder, recolour, merge, opacity).
-   *Save & attach* sends it with your next ChatGPT message.
+   5. **Results:** click download on images in ChatGPT; they appear here. Pick them, or click **Edit**.
+3. **Edit studio** (separate from the steps): open any image, paint on it (every stroke is a layer), drop **numbered comment pins**
+   on exact spots, type or dictate (mic = ChatGPT's own dictation) a note, then **Send edit** or press Enter.
+   *Use in new design* attaches a sketch to your next Create › Generate.
 4. **Library:** Benchmarks (your quality bar), References, Sketches.
 
 ## Project folder (`Documents/CREATEEZ/<name>.createez`)
 ```
 project.json   brand kit, pass mark, skills
 presets/       one .md per style (skill: name links your ChatGPT skill)
-prompts/       copy.md, refs.md, generate.md, refine.md: the messages each step fills in
+prompts/       copy.md, refs.md, generate.md, edit.md: the messages each button sends
 benchmarks/    references/    sketches/    outputs/
 ```
 Zip the folder to share a full setup with another team.

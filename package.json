@@ -1,6 +1,6 @@
 {
   "name": "createez-portal",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "CREATEEZ: a guided creative dashboard with ChatGPT tucked inside.",
   "main": "app/main.js",
   "scripts": {

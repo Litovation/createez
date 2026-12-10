@@ -12,7 +12,9 @@
   let tool = 'brush';
   let seq = 0;
   let drawing = null;     // current stroke/move state
+  let pins = [];          // numbered comments: { n, x, y, text }
   let onChange = () => {};
+  let onPinsChange = () => {};
 
   const makeCanvas = (w = W, h = H) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
   const active = () => layers.find((l) => l.id === activeId);
@@ -39,6 +41,14 @@
       ctx.drawImage(l.cv, l.x, l.y);
     }
     ctx.globalAlpha = 1;
+    const r = Math.max(16, Math.round(Math.min(W, H) * 0.022));
+    for (const p of pins) {
+      ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = '#8b7cf6'; ctx.fill();
+      ctx.lineWidth = Math.max(3, r * 0.18); ctx.strokeStyle = '#ffffff'; ctx.stroke();
+      ctx.fillStyle = '#ffffff'; ctx.font = `700 ${Math.round(r * 1.1)}px Inter, system-ui, sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(p.n), p.x, p.y + 1);
+    }
   }
 
   function renderPanel() {
@@ -92,6 +102,10 @@
       const l = active();
       if (!l) return;
       drawing = { kind: 'move', layer: l, start: p, ox: l.x, oy: l.y };
+    } else if (tool === 'comment') {
+      const n = (pins.at(-1)?.n || 0) + 1;
+      pins.push({ n, x: Math.round(p.x), y: Math.round(p.y), text: '' });
+      render(); onPinsChange(n);
     } else if (tool === 'fill') {
       const l = addLayer(`Fill ${seq + 1}`);
       const c = l.cv.getContext('2d');
@@ -189,19 +203,19 @@
   function setTool(t) {
     tool = t;
     document.querySelectorAll('.tool').forEach((x) => x.classList.toggle('active', x.dataset.tool === t));
-    board.style.cursor = t === 'move' ? 'move' : 'crosshair';
+    board.style.cursor = t === 'move' ? 'move' : t === 'comment' ? 'copy' : 'crosshair';
   }
   document.addEventListener('keydown', (e) => {
     if (!document.querySelector('#page-canvas.active') || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); $('#undoLayer').click(); }
-    else if (e.key === 'b') setTool('brush'); else if (e.key === 'e') setTool('eraser'); else if (e.key === 'v') setTool('move');
+    else if (e.key === 'b') setTool('brush'); else if (e.key === 'e') setTool('eraser'); else if (e.key === 'v') setTool('move'); else if (e.key === 'c') setTool('comment');
   });
 
   // ---- public API ----
   function newCanvas(w, h) {
     W = w; H = h; board.width = W; board.height = H;
-    layers = []; activeId = null; seq = 0;
-    render(); renderPanel();
+    layers = []; activeId = null; seq = 0; pins = [];
+    render(); renderPanel(); onPinsChange();
   }
 
   function loadImage(src) {
@@ -227,7 +241,8 @@
       cv.getContext('2d').drawImage(img, 0, 0);
       addLayer(l.name, cv, { x: l.x, y: l.y, visible: l.visible, opacity: l.opacity, atTop: true });
     }
-    render(); renderPanel();
+    pins = (data.pins || []).map((p) => ({ ...p }));
+    render(); renderPanel(); onPinsChange();
   }
 
   function exportData() {
@@ -236,13 +251,27 @@
       width: W, height: H,
       pngDataUrl: board.toDataURL('image/png'),
       layers: layers.map((l) => ({ name: l.name, x: l.x, y: l.y, visible: l.visible, opacity: l.opacity, src: l.cv.toDataURL('image/png') })),
+      pins: pins.map((p) => ({ ...p })),
     };
+  }
+
+  // Where a pin sits, in words (for the message to ChatGPT).
+  function where(p) {
+    const col = p.x < W / 3 ? 'left' : p.x > (2 * W) / 3 ? 'right' : 'centre';
+    const row = p.y < H / 3 ? 'top' : p.y > (2 * H) / 3 ? 'bottom' : 'middle';
+    return row === 'middle' && col === 'centre' ? 'centre' : `${row} ${col}`.replace('middle ', '');
   }
 
   window.Sketch = {
     newCanvas, openImage, loadLayers, exportData,
-    isEmpty: () => layers.length === 0,
+    isEmpty: () => layers.length === 0 && pins.length === 0,
+    hasMarks: () => layers.some((l) => l.visible && l.name !== 'Base image'),
+    pins: () => pins.map((p) => ({ ...p, where: where(p) })),
+    setPinText: (n, text) => { const p = pins.find((x) => x.n === n); if (p) p.text = text; },
+    removePin: (n) => { pins = pins.filter((x) => x.n !== n); pins.forEach((p, i) => (p.n = i + 1)); render(); onPinsChange(); },
+    clearPins: () => { pins = []; render(); onPinsChange(); },
     onChange: (cb) => { onChange = cb; },
+    onPinsChange: (cb) => { onPinsChange = cb; },
   };
   newCanvas(W, H);
 })();

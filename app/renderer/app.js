@@ -1,4 +1,5 @@
-// CREATEEZ dashboard. The app guides, fills and saves. The user presses Enter, selects copy and downloads in ChatGPT.
+// CREATEEZ dashboard. One click on a CREATEEZ button = one message filled and sent in ChatGPT.
+// No loops, no unattended chains, nothing read back by script: images come in through the user's downloads.
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => document.querySelectorAll(s);
 const api = window.createez;
@@ -9,8 +10,10 @@ const attach = new Set();        // image paths to attach to the next ChatGPT me
 let job = freshJob();
 
 function freshJob() {
-  return { step: 1, type: null, topic: '', copy: '', imagePath: null, presetId: null, format: null, passMark: null, variations: 3, startedAt: Date.now(), benchSent: false, picked: new Set(), refineTarget: null };
+  return { step: 1, type: null, topic: '', copy: '', imagePath: null, presetId: null, format: null, passMark: null, variations: 3, startedAt: Date.now(), benchSent: false, picked: new Set() };
 }
+let editSource = null;   // image being edited in the Edit studio
+let micUsed = false;
 
 // ---------- helpers ----------
 function toast(msg) {
@@ -26,7 +29,7 @@ const preset = () => project.presets.find((p) => p.id === job.presetId);
 function showPage(name) {
   $$('.rail-btn[data-page]').forEach((b) => b.classList.toggle('active', b.dataset.page === name));
   $$('.page').forEach((p) => p.classList.toggle('active', p.id === `page-${name}`));
-  $('#pageTitle').textContent = { create: 'Create', gallery: 'Gallery', canvas: 'Canvas', library: 'Library', brand: 'Brand kit' }[name];
+  $('#pageTitle').textContent = { create: 'Create', gallery: 'Gallery', canvas: 'Edit studio', library: 'Library', brand: 'Brand kit' }[name];
   if (name === 'gallery' || name === 'library' || name === 'create') refreshImages();
 }
 $$('.rail-btn[data-page]').forEach((b) => b.addEventListener('click', () => showPage(b.dataset.page)));
@@ -53,9 +56,9 @@ api.onAuthChanged((on) => {
   if (on && gptOpen()) { toast('Logged in. ChatGPT is tucked away on the right.'); setTimeout(() => setGpt(false), 1500); }
 });
 
-// Runs INSIDE the ChatGPT page: puts text in the message box and attaches images with a normal paste.
-// It never presses send. The user reviews and presses Enter.
-function fillChatGPT(text, files) {
+// Runs INSIDE the ChatGPT page: puts text in the message box, attaches images with a normal paste,
+// and (when the user's click asked for it) presses send once uploads are done.
+async function fillChatGPT(text, files, autoSend) {
   const box = document.querySelector('#prompt-textarea') ||
     document.querySelector('form [contenteditable="true"], [data-type="unified-composer"] [contenteditable="true"]') ||
     document.querySelector('textarea[name="prompt"]') || document.querySelector('textarea');
@@ -65,18 +68,21 @@ function fillChatGPT(text, files) {
   const current = () => (isField ? box.value : box.innerText) || '';
   const probe = text.slice(0, 25);
   const paste = (dt) => box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
-  if (isField) {
-    box.setSelectionRange(box.value.length, box.value.length);
-    document.execCommand('insertText', false, text);
-    if (!current().includes(probe)) {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, text);
-      box.dispatchEvent(new Event('input', { bubbles: true }));
+  if (text) {
+    if (isField) {
+      box.setSelectionRange(box.value.length, box.value.length);
+      document.execCommand('insertText', false, (box.value ? '\n\n' : '') + text);
+      if (!current().includes(probe)) {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, (box.value ? box.value + '\n\n' : '') + text);
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    } else {
+      const sel = window.getSelection(); sel.selectAllChildren(box); sel.collapseToEnd();
+      const t = new DataTransfer(); t.setData('text/plain', text); paste(t);
+      if (!current().includes(probe)) document.execCommand('insertText', false, text);
     }
-  } else {
-    const t = new DataTransfer(); t.setData('text/plain', text); paste(t);
-    if (!current().includes(probe)) document.execCommand('insertText', false, text);
+    if (!current().includes(probe)) return 'notext';
   }
-  if (!current().includes(probe)) return 'notext';
   if (files.length) {
     const d = new DataTransfer();
     for (const f of files) {
@@ -86,21 +92,47 @@ function fillChatGPT(text, files) {
     }
     paste(d);
   }
+  if (!autoSend) return 'filled';
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  await wait(files.length ? 1500 : 300);
+  const t0 = Date.now();
+  while (Date.now() - t0 < 120000) {           // wait for image uploads to finish
+    const btn = document.querySelector('#composer-submit-button, button[data-testid="send-button"], form button[aria-label*="Send" i]');
+    if (btn && !btn.disabled && btn.getAttribute('aria-disabled') !== 'true') { btn.click(); return 'sent'; }
+    await wait(400);
+  }
+  return 'filled';
+}
+
+// Runs INSIDE the ChatGPT page: clicks ChatGPT's own dictation button (start) or its accept button (stop).
+function chatgptMic(action) {
+  const buttons = [...document.querySelectorAll('form button, [data-type="unified-composer"] button, button')];
+  const label = (b) => `${b.getAttribute('aria-label') || ''} ${b.title || ''} ${b.dataset.testid || ''}`;
+  const find = (re, not) => buttons.find((b) => re.test(label(b)) && !(not && not.test(label(b))));
+  const btn = action === 'start'
+    ? find(/dictat|speech[- ]?to[- ]?text/i, /voice mode|stop|submit/i)
+    : find(/submit dictation|stop dictation|done dictat|accept/i) || find(/dictat/i);
+  if (!btn) return 'nomic';
+  btn.click();
   return 'ok';
 }
 
-async function sendToChatGPT(text, paths = []) {
+async function sendToChatGPT(text, paths = [], { send = true } = {}) {
   setGpt(true);
   if (wv.isLoading()) await new Promise((r) => wv.addEventListener('did-stop-loading', r, { once: true }));
   await new Promise((r) => setTimeout(r, 350));
   const files = await api.readImages([...new Set(paths)]);
   let res = 'error';
-  try { res = await wv.executeJavaScript(`(${fillChatGPT.toString()})(${JSON.stringify(text)}, ${JSON.stringify(files)})`, true); }
+  try { res = await wv.executeJavaScript(`(${fillChatGPT.toString()})(${JSON.stringify(text)}, ${JSON.stringify(files)}, ${send})`, true); }
   catch (err) { console.log('send failed', err); }
-  wv.focus();
-  if (res === 'ok') toast(files.length ? `Ready in ChatGPT with ${files.length} image(s). Check it and press Enter.` : 'Ready in ChatGPT. Check it and press Enter.');
-  else { await api.copy(text); toast("Couldn't reach ChatGPT's box. Copied: press Ctrl+V there."); }
-  return res === 'ok';
+  if (res === 'sent' || res === 'filled') {
+    toast(res === 'sent' ? 'Sent to ChatGPT.' : 'Ready in ChatGPT. Press Enter there.');
+    attach.clear(); renderAttach(); refreshImages();   // attachments go with one message only
+    return true;
+  }
+  await api.copy(text);
+  toast("Couldn't reach ChatGPT's box. Copied: press Ctrl+V there.");
+  return false;
 }
 
 // The user selects text in ChatGPT, then clicks: we bring that selection in (like a copy button).
@@ -313,27 +345,14 @@ $('#generate').onclick = async () => {
 };
 
 // Step 5
-$('#sendRefine').onclick = () => {
-  const change = $('#refineText').value.trim();
-  if (!change) return toast('Type what to change.');
-  const files = [...attach];
-  if (job.refineTarget) files.unshift(job.refineTarget);
-  sendToChatGPT(fill(project.prompts.refine, {
-    target: job.refineTarget ? '(the attached image)' : 'I picked',
-    change,
-    attachments_line: attach.size ? `Also attached: ${attach.size} sketch/reference image(s) as a guide.` : '',
-  }), files);
-  $('#refineText').value = '';
-};
 $('#newJob').onclick = () => {
   job = freshJob();
   job.presetId = project.presets[0]?.id || null;
   attach.clear();
-  ['#topicText', '#copyInput', '#imageCopy', '#approvedCopy', '#refineText'].forEach((s) => ($(s).value = ''));
+  ['#topicText', '#copyInput', '#imageCopy', '#approvedCopy'].forEach((s) => ($(s).value = ''));
   $$('#inputType .choice').forEach((x) => x.classList.remove('active'));
   ['topic', 'copy', 'image'].forEach((t) => $(`#in-${t}`).classList.add('hidden'));
   setRefImage(null);
-  $('#refineBox').classList.add('hidden');
   renderPresets(); goStep(1); refreshImages();
 };
 
@@ -369,17 +388,17 @@ async function refreshImages() {
   // Job results: images downloaded since this job started
   const results = outputs.filter((i) => i.mtime >= job.startedAt - 1000);
   $('#jobResults').innerHTML = results.length
-    ? results.map((i) => tile(i, [['pick', job.picked.has(i.path) ? '★ Picked' : 'Pick'], ['refine', 'Refine'], ['paint', 'Paint'], ['attach', attachLabel(i.path)]],
+    ? results.map((i) => tile(i, [['pick', job.picked.has(i.path) ? '★ Picked' : 'Pick'], ['paint', 'Edit'], ['attach', attachLabel(i.path)]],
       (job.picked.has(i.path) ? 'picked ' : '') + (attach.has(i.path) ? 'sel' : ''))).join('')
     : '<p class="empty">Waiting for downloads from ChatGPT…</p>';
   // Gallery
   $('#galleryGrid').innerHTML = outputs.length
-    ? outputs.map((i) => tile(i, [['paint', 'Paint'], ['attach', attachLabel(i.path)], ['asref', 'Use as reference'], ['delete', 'Delete']], attach.has(i.path) ? 'sel' : '')).join('')
+    ? outputs.map((i) => tile(i, [['paint', 'Edit'], ['attach', attachLabel(i.path)], ['asref', 'Use as reference'], ['delete', 'Delete']], attach.has(i.path) ? 'sel' : '')).join('')
     : '<p class="empty">Images you download in ChatGPT show up here.</p>';
   // Library
   const lib = await api.listImages(libSub);
   $('#libGrid').innerHTML = lib.length
-    ? lib.map((i) => tile(i, [['attach', attachLabel(i.path)], ['paint', 'Paint'], ['delete', 'Delete']], attach.has(i.path) ? 'sel' : '')).join('')
+    ? lib.map((i) => tile(i, [['attach', attachLabel(i.path)], ['paint', 'Edit'], ['delete', 'Delete']], attach.has(i.path) ? 'sel' : '')).join('')
     : '<p class="empty">Empty. Drop images above.</p>';
 }
 
@@ -392,16 +411,10 @@ document.addEventListener('click', async (e) => {
   const btn = e.target.closest('.tile .acts button'); if (!btn) return;
   const p = btn.closest('.tile').dataset.path;
   const act = btn.dataset.act;
-  if (act === 'attach') { attach.has(p) ? attach.delete(p) : attach.add(p); toast(attach.has(p) ? 'Attached to the next ChatGPT message' : 'Removed'); renderAttach(); refreshImages(); }
+  if (act === 'attach') { attach.has(p) ? attach.delete(p) : attach.add(p); toast(attach.has(p) ? 'Attached to your next new design' : 'Removed'); renderAttach(); refreshImages(); }
   else if (act === 'paint') paint(p);
   else if (act === 'pick') { job.picked.has(p) ? job.picked.delete(p) : job.picked.add(p); refreshImages(); }
-  else if (act === 'refine') {
-    job.refineTarget = p;
-    $('#refineBox').classList.remove('hidden');
-    $('#refineTarget').textContent = '(this image will be attached)';
-    $('#refineText').focus();
-  }
-  else if (act === 'asref') { $('#newJob').click(); $('[data-v=image]').click(); setRefImage(p); showPage('create'); toast('Set as reference image. Add copy if you have it, then Continue.'); }
+  else if (act === 'asref') { $('#newJob').click(); document.querySelector('#inputType [data-v=image]').click(); setRefImage(p); showPage('create'); toast('Set as reference image. Add copy if you have it, then Continue.'); }
   else if (act === 'delete') { if (confirm('Delete this image from the project?')) { await api.deleteImage(p); attach.delete(p); refreshImages(); } }
 });
 $('#lightbox').onclick = () => $('#lightbox').classList.add('hidden');
@@ -434,33 +447,88 @@ wireDrop($('#refDrop'), async (files) => { const added = await api.addImages('re
 
 api.onOutputsChanged(() => { refreshImages(); toast('New image saved to your dashboard'); });
 
-// ---------- canvas ----------
+// ---------- edit studio ----------
 async function paint(p) {
   showPage('canvas');
   const layers = await api.sketchLayers(p);
-  if (layers) { await Sketch.loadLayers(layers); }
+  if (layers) await Sketch.loadLayers(layers);
   else { const [img] = await api.readImages([p]); if (img) await Sketch.openImage(`data:${img.mime};base64,${img.b64}`, 'Base image'); }
+  editSource = p;
   $('#sketchName').value = p.split(/[\\/]/).pop().replace(/\.\w+$/, '') + '-edit';
-  toast('Paint on it: every stroke is a new layer.');
+  $('#editNote').value = '';
+  toast('Paint on it or drop comment pins, then Send edit.');
 }
+
+function renderPins(focusN) {
+  const pins = Sketch.pins();
+  $('#pinCount').textContent = pins.length ? `(${pins.length})` : '';
+  $('#pinList').innerHTML = pins.length ? pins.map((p) => `
+    <div class="pin" data-n="${p.n}"><b>${p.n}</b><textarea rows="2" placeholder="What should change here?">${esc(p.text)}</textarea><button title="Remove">✕</button><small>${esc(p.where)}</small></div>`).join('')
+    : '<p class="empty">No comments yet.</p>';
+  if (focusN) { setSide('comments'); $(`.pin[data-n="${focusN}"] textarea`)?.focus(); }
+}
+Sketch.onPinsChange(renderPins);
+$('#pinList').addEventListener('input', (e) => { const row = e.target.closest('.pin'); if (row) Sketch.setPinText(+row.dataset.n, e.target.value); });
+$('#pinList').addEventListener('click', (e) => { if (e.target.closest('button')) Sketch.removePin(+e.target.closest('.pin').dataset.n); });
+
+function setSide(which) {
+  $$('#sideTabs button').forEach((b) => b.classList.toggle('active', b.dataset.side === which));
+  $('#side-comments').classList.toggle('hidden', which !== 'comments');
+  $('#side-layers').classList.toggle('hidden', which !== 'layers');
+}
+$('#sideTabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setSide(b.dataset.side); });
+
 $('#newCanvas').onclick = () => {
-  if (!Sketch.isEmpty() && !confirm('Start a new blank canvas? Unsaved layers will be lost.')) return;
+  if (!Sketch.isEmpty() && !confirm('Start a new blank canvas? Unsaved work will be lost.')) return;
   const [w, h] = $('#canvasSize').value.split('x').map(Number);
-  Sketch.newCanvas(w, h);
+  Sketch.newCanvas(w, h); editSource = null;
 };
-async function saveSketch() {
-  if (Sketch.isEmpty()) { toast('Draw something first.'); return null; }
+async function saveSketch(silent) {
+  if (Sketch.isEmpty()) { toast('Draw or comment first.'); return null; }
   const p = await api.saveSketch({ name: $('#sketchName').value || 'sketch', ...Sketch.exportData() });
-  toast('Saved to Library › Sketches (with layers)');
+  if (!silent) toast('Saved to Library › Sketches (with layers)');
   refreshImages();
   return p;
 }
-$('#saveSketch').onclick = saveSketch;
+$('#saveSketch').onclick = () => saveSketch();
 $('#useSketch').onclick = async () => {
-  const p = await saveSketch(); if (!p) return;
-  attach.add(p);
-  renderAttach();
-  toast('Sketch attached. It goes with your next ChatGPT message.');
+  const p = await saveSketch(true); if (!p) return;
+  attach.add(p); renderAttach();
+  toast('Attached to your next new design (Create › Generate).');
+};
+
+function editMessage() {
+  const pins = Sketch.pins().filter((p) => p.text.trim());
+  const note = $('#editNote').value.trim();
+  return fill(project.prompts.edit, {
+    marks_line: Sketch.hasMarks() ? 'The coloured marks I drew on it show the areas to change.' : '',
+    pins_block: pins.length ? 'Numbered pins on the image:\n' + pins.map((p) => `${p.n}. (${p.where}) ${p.text.trim()}`).join('\n') : '',
+    note_line: note ? `Change: ${note}` : '',
+    voice_line: micUsed ? 'My spoken note is also in this message.' : '',
+  });
+}
+async function sendEdit() {
+  const pinsWithText = Sketch.pins().filter((p) => p.text.trim()).length;
+  if (Sketch.isEmpty() && !editSource) return toast('Open an image first: Gallery or Results › Edit.');
+  if (!pinsWithText && !$('#editNote').value.trim() && !micUsed && !Sketch.hasMarks()) return toast('Add a comment, a note or a mark first.');
+  if (Sketch.pins().some((p) => !p.text.trim())) return toast('Some pins have no comment yet.');
+  const p = await saveSketch(true); if (!p) return;
+  const ok = await sendToChatGPT(editMessage(), [p]);
+  if (ok) { $('#editNote').value = ''; micUsed = false; $('#micBtn').classList.remove('live'); job.startedAt = Math.min(job.startedAt, Date.now()); }
+}
+$('#sendEdit').onclick = sendEdit;
+$('#editNote').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendEdit(); } });
+
+// Mic: presses ChatGPT's own dictation button. Press again to finish; then Send edit / Enter sends everything.
+$('#micBtn').onclick = async () => {
+  const live = $('#micBtn').classList.contains('live');
+  setGpt(true);
+  let res = 'nomic';
+  try { res = await wv.executeJavaScript(`(${chatgptMic.toString()})(${JSON.stringify(live ? 'stop' : 'start')})`, true); } catch {}
+  if (res !== 'ok') return toast("Couldn't find ChatGPT's mic button. Log in, or use the mic in ChatGPT directly.");
+  $('#micBtn').classList.toggle('live', !live);
+  if (!live) { micUsed = true; toast('Listening in ChatGPT… press the mic again when done.'); }
+  else toast('Got it. Add pins or notes if you like, then press Enter to send.');
 };
 
 // ---------- boot ----------
