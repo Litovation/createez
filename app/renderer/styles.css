@@ -36,7 +36,8 @@ body.gpt-open #main { margin-right: var(--drawer); }
 .brandline { display: flex; align-items: center; gap: 8px; font-size: 13px; padding-right: 14px; margin-right: 14px; border-right: 1px solid var(--line); }
 .brandline .app-name { letter-spacing: .08em; font-weight: 700; }
 .by-lit { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); text-decoration: none; }
-.by-lit img { height: 14px; width: auto; }
+.by-lit img { height: 15px; width: auto; display: block; }
+.by-lit:hover img { opacity: .85; }
 .by-lit b { color: var(--text); font-weight: 600; }
 .by-lit:hover b { color: #EC562F; }
 .preset.exp { border-style: dashed; border-color: var(--accent, #8B7CF6); }
