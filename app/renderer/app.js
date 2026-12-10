@@ -121,6 +121,7 @@ function applyAuth(on) {
   if (on === was) return;
   setLoggedIn(on);
   if (on && was === false && gptOpen()) { toast('Logged in. ChatGPT is tucked away on the right.'); setTimeout(() => setGpt(false), 1500); }
+  if (on) setTimeout(maybeShowSetup, 1800);
   if (!on && was === true) toast('You are logged out of ChatGPT. Click "Log in to ChatGPT" at the top to log in again.');
 }
 let authTimer = null;
@@ -270,7 +271,7 @@ async function ensureChatReady() {
   await ensureWorkMode();
 }
 
-async function sendToChatGPT(text, paths = [], { send = true, clear = true, chat = 'main' } = {}) {
+async function sendToChatGPT(text, paths = [], { send = true, clear = true, chat = 'main', files = [] } = {}) {
   useChat(chat);
   setBusy(true);
   try {
@@ -282,6 +283,10 @@ async function sendToChatGPT(text, paths = [], { send = true, clear = true, chat
       before = await inPage(pgFocusComposer);
     }
 
+    // 0. Files (e.g. the brand pack zip) go in through ChatGPT's own upload field.
+    if (files.length && !(await api.attachFiles(wv.getWebContentsId(), files))) {
+      setGpt(true); toast('Drag the zip into ChatGPT yourself, then press send.');
+    }
     // 1. Type the message (real text input).
     if (text) {
       await wv.insertText((before.text.trim() ? '\n\n' : '') + text);
@@ -418,6 +423,72 @@ $('#importPack').onclick = async () => {
 $('#exportPack').onclick = async () => { const f = await api.exportPack({ includeOutputs: false }); if (f) toast('Brand pack exported (without outputs).'); };
 $('#packTemplate').onclick = async () => { const f = await api.packTemplate(); if (f) toast('Template saved. Fill it in, zip it, then Import.'); };
 $('#saveResearch').onclick = async () => { project.research = $('#researchText').value; await api.saveResearch(project.research); renderPack(); toast('Pinterest rules saved.'); };
+
+// ---------- first-run setup: brand pack in, introduced to ChatGPT once ----------
+const setupState = () => JSON.parse(localStorage.getItem('setup') || '{}');
+const saveSetup = (patch) => localStorage.setItem('setup', JSON.stringify({ ...setupState(), ...patch }));
+function maybeShowSetup() {
+  if (setupState().seen || !loggedIn || !$('#setupBox').classList.contains('hidden')) return;
+  openSetup(true);
+}
+function openSetup(intro) {
+  $('#setupIntro').classList.toggle('hidden', !intro);
+  $('#setupSteps').classList.toggle('hidden', !!intro);
+  $('#setupBox').classList.remove('hidden');
+  renderSetupSteps();
+}
+async function renderSetupSteps() {
+  const st = setupState();
+  const skills = project ? await api.packSkills() : [];
+  const mark = (id, ok, text) => { const li = $(id); li.classList.toggle('ok', !!ok); li.querySelector('i').textContent = ok ? '✓' : li.dataset.n || li.querySelector('i').textContent; if (text != null) li.querySelector('small').textContent = text; };
+  ['#su-login', '#su-pack', '#su-send', '#su-skills'].forEach((id, i) => { $(id).dataset.n = String(i + 1); });
+  mark('#su-login', loggedIn, loggedIn ? 'Connected' : 'Log in once in the ChatGPT panel');
+  mark('#su-pack', st.packZip || st.packChosen, st.packZip ? st.packZip.split(/[\\/]/).pop() : `Using ${project?.name || '-'} (or choose a brand .zip)`);
+  mark('#su-send', st.sent, st.sent ? 'Sent. Read ChatGPT\'s checklist' : null);
+  mark('#su-skills', st.skillsDone, skills.length ? `${skills.length} skill file(s) in the pack` : 'None in this pack: skip');
+  $('#suSkills').textContent = skills.length ? 'Show' : 'Skip';
+}
+$('#openSetup').onclick = () => openSetup(false);
+$('#setupSkip').onclick = () => { saveSetup({ seen: true }); $('#setupBox').classList.add('hidden'); toast('You can run setup any time: Setup, bottom left.'); };
+$('#setupStart').onclick = () => openSetup(false);
+$('#setupClose').onclick = () => { saveSetup({ seen: true }); $('#setupBox').classList.add('hidden'); };
+$('#setupDone').onclick = () => { saveSetup({ seen: true, done: true }); $('#setupBox').classList.add('hidden'); showPage('create'); toast('All set. Start with Create.'); };
+$('#suLogin').onclick = () => { $('#setupBox').classList.add('hidden'); useChat('main'); setGpt(true); toast('Log in, then click Setup (bottom left) to continue.'); };
+$('#suPack').onclick = async () => {
+  try {
+    const p = await api.importPack();
+    if (p) { switchProject(p); saveSetup({ packZip: p.importedFrom, packChosen: true, sent: false }); }
+  } catch (err) { toast(String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')); }
+  renderSetupSteps();
+};
+$('#suSend').onclick = async () => {
+  if (!loggedIn) return toast('Log in to ChatGPT first.');
+  const st = setupState();
+  const own = (await api.setupText()).trim();
+  const msg = own ? `${own}\n\n(Sent by CREATEEZ setup for ${project.name}.)` : fill(project.prompts.setup, baseVars());
+  useChat('main');
+  wvMain.loadURL('https://chatgpt.com/'); workDone = false;
+  await new Promise((r) => wvMain.addEventListener('did-stop-loading', r, { once: true }));
+  await sleep(2000);
+  const ok = await sendToChatGPT(msg, [], { files: st.packZip ? [st.packZip] : [] });
+  if (ok) { saveSetup({ sent: true, packChosen: true }); toast('Sent. ChatGPT replies with a checklist.'); }
+  renderSetupSteps();
+};
+$('#suSkills').onclick = async () => {
+  const skills = await api.packSkills();
+  if (!skills.length) { saveSetup({ skillsDone: true }); return renderSetupSteps(); }
+  api.openFolder('chatgpt');
+  useChat('main'); setGpt(true);
+  $('#setupBox').classList.add('hidden');
+  toast('In ChatGPT: Plugins › Skills › Add › Upload, pick each zip from the folder. Then Setup › Done.');
+  saveSetup({ skillsDone: true });
+};
+$('#addPart').onclick = async () => {
+  try {
+    const p = await api.addPart();
+    if (p) { const a = p.added; switchProject(p); showPage('brand'); toast(a.kind === 'skill' ? `Skill added as style "${a.id}". Install its zip in ChatGPT too (Setup › step 4).` : `${a.kind[0].toUpperCase() + a.kind.slice(1)} "${a.id}" added.`); }
+  } catch (err) { toast(String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')); }
+};
 
 // ---------- brand kit (editable) ----------
 function renderBrand() {
@@ -1306,6 +1377,7 @@ function renderBulkPresets() {
     setLib('benchmarks');
     const st = await checkAuthNow();
     if (st === false) { setGpt(true); toast('Log in to ChatGPT once. It hides itself after.'); }
+    if (st === true) setTimeout(maybeShowSetup, 800);
     renderQueue();
     const last = localStorage.getItem('lastPlan');
     if (last && (await api.bulkRead(last)) != null) { await loadPlan(last); showPage('create'); }

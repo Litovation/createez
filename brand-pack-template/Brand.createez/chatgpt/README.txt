@@ -1,1 +1,3 @@
-Optional: ChatGPT project instructions (.md) and ChatGPT skill zips for this brand. Upload them in ChatGPT yourself.
+Optional, used by Setup:
+- skills/*.zip         ChatGPT skills for this brand. Setup step 4 shows them; install in ChatGPT: Plugins > Skills > Add > Upload.
+- FIRST-MESSAGE.txt    Your own setup message. If missing, CREATEEZ sends its standard setup message.

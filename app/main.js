@@ -2,7 +2,8 @@
 // Dashboard (guided steps, gallery, canvas, brand kit, library) + a hidden ChatGPT drawer.
 // The app only fills, saves and shows. The user presses Enter, selects copy and clicks download in ChatGPT.
 
-const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, session, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, session, nativeImage, webContents } = require('electron');
+const os = require('os');
 const path = require('path');
 const fs = require('fs');
 const AdmZip = require('adm-zip');
@@ -422,7 +423,11 @@ ipcMain.handle('bulk:save', (_e, name, text) => {
 
 ipcMain.handle('file:open', (_e, p) => { if (insideProject(p)) shell.openPath(p); });
 
-ipcMain.handle('folder:open', (_e, sub) => { if (currentProjectDir) shell.openPath(sub ? subDir(sub) : currentProjectDir); });
+ipcMain.handle('folder:open', (_e, sub) => {
+  if (!currentProjectDir) return;
+  if (sub === 'chatgpt') { const d = path.join(currentProjectDir, 'chatgpt'); fs.mkdirSync(d, { recursive: true }); return shell.openPath(d); }
+  shell.openPath(sub ? subDir(sub) : currentProjectDir);
+});
 ipcMain.handle('clipboard:write', (_e, text) => { clipboard.writeText(text); return true; });
 ipcMain.handle('clipboard:read', () => clipboard.readText());
 ipcMain.handle('clipboard:image', (_e, p) => {
@@ -474,7 +479,9 @@ ipcMain.handle('pack:import', async () => {
     fs.mkdirSync(path.dirname(out), { recursive: true });
     fs.writeFileSync(out, e.getData());
   }
-  return loadProject(target);
+  const proj = loadProject(target);
+  proj.importedFrom = res.filePaths[0];
+  return proj;
 });
 
 ipcMain.handle('pack:export', async (_e, { includeOutputs } = {}) => {
@@ -519,4 +526,87 @@ ipcMain.handle('research:save', (_e, text) => {
   if (!currentProjectDir) return false;
   fs.writeFileSync(path.join(currentProjectDir, 'research.md'), String(text ?? ''));
   return true;
+});
+
+// ---------- reusable parts: add a style, a ChatGPT skill or a character (zip) to the open pack ----------
+function unzipToTemp(zipPath) {
+  const zip = new AdmZip(zipPath);
+  const entries = zip.getEntries().filter((e) => !e.isDirectory && !/(^|\/)(__MACOSX|\.DS_Store)/.test(e.entryName));
+  if (entries.some((e) => !safeEntry(e.entryName))) throw new Error('This zip has unsafe file paths.');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'createez-'));
+  for (const e of entries) { const out = path.resolve(tmp, e.entryName); if (!out.startsWith(tmp + path.sep)) continue; fs.mkdirSync(path.dirname(out), { recursive: true }); fs.writeFileSync(out, e.getData()); }
+  return tmp;
+}
+function findFile(dir, re, depth = 0) {
+  if (depth > 3) return null;
+  const items = fs.readdirSync(dir);
+  const hit = items.find((f) => re.test(f)); if (hit) return path.join(dir, hit);
+  for (const f of items) { const p = path.join(dir, f); if (fs.statSync(p).isDirectory()) { const r = findFile(p, re, depth + 1); if (r) return r; } }
+  return null;
+}
+const slugId = (x) => String(x || 'part').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'part';
+ipcMain.handle('pack:addPart', async () => {
+  if (!currentProjectDir) return null;
+  const res = await dialog.showOpenDialog(mainWindow, { title: 'Add a style, ChatGPT skill or character (.zip)', filters: [{ name: 'Zip', extensions: ['zip'] }], properties: ['openFile'] });
+  if (res.canceled || !res.filePaths[0]) return null;
+  const tmp = unzipToTemp(res.filePaths[0]);
+  try {
+    const styleMd = findFile(tmp, /^style\.md$/i), skillMd = findFile(tmp, /^SKILL\.md$/), charMd = findFile(tmp, /^character\.md$/i);
+    let kind, id;
+    if (styleMd) {
+      const src = path.dirname(styleMd); id = slugId(path.basename(src)); kind = 'style';
+      fs.cpSync(src, path.join(currentProjectDir, 'styles', id), { recursive: true });
+    } else if (skillMd) {
+      // A ChatGPT skill folder (SKILL.md + assets): becomes a style that calls the skill, with its images as benchmarks.
+      const src = path.dirname(skillMd);
+      const { meta } = parseFrontmatter(fs.readFileSync(skillMd, 'utf8'));
+      id = slugId(meta.name || path.basename(src)); kind = 'skill';
+      const dest = path.join(currentProjectDir, 'styles', id);
+      fs.mkdirSync(path.join(dest, 'benchmarks'), { recursive: true });
+      const imgs = []; const walk = (d) => { for (const f of fs.readdirSync(d)) { const p = path.join(d, f); if (fs.statSync(p).isDirectory()) walk(p); else if (/\.(png|jpe?g|webp)$/i.test(f)) imgs.push(p); } }; walk(src);
+      imgs.sort((a, b) => (/master|approved|palette|style/i.test(path.basename(b)) ? 1 : 0) - (/master|approved|palette|style/i.test(path.basename(a)) ? 1 : 0));
+      imgs.slice(0, 2).forEach((f, i) => fs.copyFileSync(f, path.join(dest, 'benchmarks', `${i}-${path.basename(f)}`)));
+      fs.writeFileSync(path.join(dest, 'style.md'), `---\nname: ${(meta.name || id).replace(/-/g, ' ')}\ndescription: ${(meta.description || 'ChatGPT skill').split('.')[0]}\nskill: ${meta.name || id}\ntext: free\nrole: STYLE only: colours, characters, line, detail and finish; do not copy its scenes, people or text\n---\nFollow the $${meta.name || id} skill for this style. Use the attached benchmark for finish only.\n`);
+      const skills = path.join(currentProjectDir, 'chatgpt', 'skills'); fs.mkdirSync(skills, { recursive: true });
+      fs.copyFileSync(res.filePaths[0], uniquePath(skills, path.basename(res.filePaths[0])));
+    } else if (charMd) {
+      const src = path.dirname(charMd); id = slugId(path.basename(src)); kind = 'character';
+      fs.cpSync(src, path.join(currentProjectDir, 'characters', id), { recursive: true });
+    } else throw new Error('No style.md, SKILL.md or character.md in this zip.');
+    const project = loadProject(currentProjectDir);
+    project.added = { kind, id };
+    return project;
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+// ChatGPT skill zips that come with the pack (to install in ChatGPT itself).
+ipcMain.handle('pack:skills', () => {
+  if (!currentProjectDir) return [];
+  const dir = path.join(currentProjectDir, 'chatgpt'); const out = [];
+  const walk = (d) => { if (!fs.existsSync(d)) return; for (const f of fs.readdirSync(d)) { const p = path.join(d, f); if (fs.statSync(p).isDirectory()) walk(p); else if (/\.zip$/i.test(f)) out.push(p); } };
+  walk(dir);
+  return out;
+});
+ipcMain.handle('pack:setupText', () => {
+  if (!currentProjectDir) return '';
+  for (const f of ['chatgpt/FIRST-MESSAGE.txt', 'chatgpt/first-message.md', 'FIRST-MESSAGE.txt']) { const p = path.join(currentProjectDir, f); if (fs.existsSync(p)) return fs.readFileSync(p, 'utf8'); }
+  return '';
+});
+
+// Attach files to ChatGPT's message box (its own upload field), on the user's click. Used to send the brand pack zip.
+ipcMain.handle('chat:attachFiles', async (_e, wcId, files) => {
+  const wc = webContents.fromId(wcId);
+  if (!wc || !/^https:\/\/([a-z0-9-]+\.)*chatgpt\.com\//.test(wc.getURL())) return false;
+  const ok = files.filter((f) => fs.existsSync(f));
+  if (!ok.length) return false;
+  const dbg = wc.debugger;
+  try {
+    if (!dbg.isAttached()) dbg.attach('1.3');
+    const { root } = await dbg.sendCommand('DOM.getDocument', { depth: -1, pierce: true });
+    const { nodeIds } = await dbg.sendCommand('DOM.querySelectorAll', { nodeId: root.nodeId, selector: 'input[type="file"]' });
+    if (!nodeIds.length) return false;
+    await dbg.sendCommand('DOM.setFileInputFiles', { nodeId: nodeIds[0], files: ok });
+    return true;
+  } catch (err) { console.log('attach failed', err.message); return false; }
+  finally { try { dbg.detach(); } catch {} }
 });

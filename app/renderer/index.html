@@ -17,6 +17,7 @@
     <button class="rail-btn" data-page="library" title="Library"><svg viewBox="0 0 24 24"><path d="m16 6 4 14M12 6v14M8 8v12M4 4v16"/></svg><span>Library</span></button>
     <button class="rail-btn" data-page="brand" title="Brand kit"><svg viewBox="0 0 24 24"><path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"/><circle cx="13.5" cy="6.5" r=".8" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".8" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".8" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".8" fill="currentColor"/></svg><span>Brand</span></button>
     <div class="rail-spacer"></div>
+    <button class="rail-btn" id="openSetup" title="Setup"><svg viewBox="0 0 24 24"><path d="M12.2 2h-.4a2 2 0 0 0-2 2v.2a2 2 0 0 1-1 1.7l-.4.3a2 2 0 0 1-2 0l-.2-.1a2 2 0 0 0-2.7.7l-.2.4a2 2 0 0 0 .7 2.7l.2.1a2 2 0 0 1 1 1.7v.5a2 2 0 0 1-1 1.7l-.2.1a2 2 0 0 0-.7 2.7l.2.4a2 2 0 0 0 2.7.7l.2-.1a2 2 0 0 1 2 0l.4.3a2 2 0 0 1 1 1.7v.2a2 2 0 0 0 2 2h.4a2 2 0 0 0 2-2v-.2a2 2 0 0 1 1-1.7l.4-.3a2 2 0 0 1 2 0l.2.1a2 2 0 0 0 2.7-.7l.2-.4a2 2 0 0 0-.7-2.7l-.2-.1a2 2 0 0 1-1-1.7v-.5a2 2 0 0 1 1-1.7l.2-.1a2 2 0 0 0 .7-2.7l-.2-.4a2 2 0 0 0-2.7-.7l-.2.1a2 2 0 0 1-2 0l-.4-.3a2 2 0 0 1-1-1.7V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg><span>Setup</span></button>
     <button class="rail-btn" id="openProject" title="Open project"><svg viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg><span>Project</span></button>
   </nav>
 
@@ -293,6 +294,7 @@
           <div class="grow"><h3>Brand pack</h3><p class="hint" id="packStats"></p></div>
           <div class="btn-row">
             <button class="btn primary" id="importPack">Import brand pack (.zip)</button>
+            <button class="btn ghost" id="addPart" title="Add a reusable style folder, a ChatGPT skill (SKILL.md) or a character, as a .zip">Add style / skill</button>
             <button class="btn ghost" id="exportPack">Export as .zip</button>
             <button class="btn ghost" id="packTemplate">Get the template</button>
           </div>
@@ -340,6 +342,28 @@
       <div class="modal-head"><div><h2>Get images</h2><p class="sub" id="pickerSub"></p></div><button class="btn ghost sm" id="pickerClose">Close</button></div>
       <div class="picker-grid" id="pickerGrid"></div>
       <div class="row-end"><button class="btn ghost" id="pickerAll">Select all</button><button class="btn primary" id="pickerSave">Save selected</button></div>
+    </div>
+  </div>
+
+  <!-- first-run setup -->
+  <div id="setupBox" class="modal hidden">
+    <div class="modal-card setup-card">
+      <div id="setupIntro">
+        <div class="setup-logo"><img src="../assets/icon.png" alt="" /></div>
+        <h2>Set up CREATEEZ</h2>
+        <p class="sub">One time. Load your brand pack and introduce it to ChatGPT.</p>
+        <div class="row-end center"><button class="btn ghost" id="setupSkip">Skip</button><button class="btn primary" id="setupStart">Start setup</button></div>
+      </div>
+      <div id="setupSteps" class="hidden">
+        <div class="modal-head"><h2>Setup</h2><button class="btn ghost sm" id="setupClose">Close</button></div>
+        <ol class="su">
+          <li id="su-login"><i>1</i><div><b>Log in to ChatGPT</b><small></small></div><button class="btn sm" id="suLogin">Open ChatGPT</button></li>
+          <li id="su-pack"><i>2</i><div><b>Brand pack</b><small></small></div><button class="btn sm" id="suPack">Choose .zip</button></li>
+          <li id="su-send"><i>3</i><div><b>Send to ChatGPT</b><small>New chat, pack attached, sent</small></div><button class="btn sm" id="suSend">Send</button></li>
+          <li id="su-skills"><i>4</i><div><b>Install skills in ChatGPT</b><small></small></div><button class="btn sm" id="suSkills">Show</button></li>
+        </ol>
+        <div class="row-end"><button class="btn primary" id="setupDone">Done</button></div>
+      </div>
     </div>
   </div>
 

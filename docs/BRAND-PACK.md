@@ -20,7 +20,9 @@ It is simply a CREATEEZ project folder (`<Brand>.createez`) zipped. **Brand kit 
   research.md             Pinterest / web research rules (sent with Find references)
   prompts/*.md            optional overrides of the app's message templates
   bulk/*.md               optional content plans
-  fonts/  chatgpt/        not sent: fonts for final layout; ChatGPT project instructions / skill zips
+  chatgpt/skills/*.zip    ChatGPT skills (Setup step 4 shows them)
+  chatgpt/FIRST-MESSAGE.txt  optional own setup message
+  fonts/                  not sent: fonts for final layout
 ```
 Everything except `project.json` is optional. Folders are found by name: no extra config.
 Older projects with `presets/*.md` still work.
@@ -60,3 +62,11 @@ Rules in short lines: scene, subject, layout, camera and light, never-do's.
   `role: STYLE only: colours, characters, line, detail and shaded finish; do not copy its scenes, people, food or diagrams`,
   `text: free`, and copy `assets/approved-palette-and-style.png` plus 1-2 matching scenes into `styles/warm-editorial/benchmarks/`.
   Copy the same folder into any brand pack that should use the style. Upload the skill zip to ChatGPT once (it lives in ChatGPT, not in the app).
+
+## Setup (first launch, or Setup bottom-left)
+1. Log in to ChatGPT. 2. Choose the brand pack zip (imports it). 3. Send: new chat, zip attached, setup message sent.
+4. Install the pack's ChatGPT skills (ChatGPT: Plugins > Skills > Add > Upload). ChatGPT does not install skills from a chat by itself.
+
+## Reusable parts
+Brand kit › **Add style / skill** takes a zip with a `style.md` (style folder), a `SKILL.md` (ChatGPT skill: becomes a style that calls it,
+its images become benchmarks, the zip is kept in chatgpt/skills) or a `character.md` (character folder).
