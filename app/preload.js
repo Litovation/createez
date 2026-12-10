@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('createez', {
   loadDefaultProject: () => ipcRenderer.invoke('project:loadDefault'),
   openProject: () => ipcRenderer.invoke('project:open'),
   importPack: () => ipcRenderer.invoke('pack:import'),
+  openSite: () => ipcRenderer.invoke('link:litovation'),
   addPart: () => ipcRenderer.invoke('pack:addPart'),
   packSkills: () => ipcRenderer.invoke('pack:skills'),
   setupText: () => ipcRenderer.invoke('pack:setupText'),

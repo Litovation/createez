@@ -25,7 +25,26 @@ function toast(msg) {
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fileUrl = (p) => 'file://' + p.split(/[\\/]/).map(encodeURIComponent).join('/').replace(/^\/?([A-Za-z])%3A/, '/$1:') + '?v=' + Date.now() % 1e6;
 const fill = (tpl, vars) => (tpl || '').replace(/\{\{(\w+)\}\}/g, (_, k) => vars[k] ?? '').replace(/\n{3,}/g, '\n\n').trim();
-const preset = () => project.presets.find((p) => p.id === job.presetId);
+const EXP_ID = '__experiment';
+// Experiment: a random new direction. Every style's benchmark is the quality bar only; nothing may look like them.
+function experimentPreset() {
+  const bench = [];
+  for (const x of project?.presets || []) if (x.benchmarks?.[0]) bench.push(x.benchmarks[0]);
+  for (const g of generalBench) if (bench.length < 6 && !bench.includes(g)) bench.push(g);
+  return {
+    id: EXP_ID, name: 'Experiment', experiment: true,
+    description: 'Random new direction. Benchmarks are the bar only; must beat all of them.',
+    benchmarks: bench.slice(0, 6), character: '', text: '',
+    role: 'QUALITY BAR ONLY. Do not copy or imitate its layout, scene, composition, props, colour arrangement, characters, type, text or numbers. The new design must look like none of these images and be clearly more professional and polished than every one of them.',
+    body: [
+      '- Invent a fresh concept and composition of your own that is NOT in any benchmark: a different layout, camera angle, scene and visual idea.',
+      '- Stay on brand: brand colours, fonts, tone and every brand rule still apply.',
+      '- Quality: premium agency level. Better craft, light, materials, typography spacing and finish than the best benchmark. Never plainer, flatter or more cluttered.',
+      '- Before you output, check: does it resemble any benchmark? Is any benchmark better? If yes to either, redesign it first.',
+    ].join('\n'),
+  };
+}
+const preset = () => (job.presetId === EXP_ID ? experimentPreset() : project.presets.find((p) => p.id === job.presetId));
 
 // ---------- pages ----------
 function showPage(name) {
@@ -383,13 +402,13 @@ function renderProject() {
 }
 
 function renderPresets() {
-  $('#presets').innerHTML = project.presets.map((p) =>
-    `<button class="preset ${p.id === job.presetId ? 'active' : ''}" data-id="${esc(p.id)}"><b>${esc(p.name)}</b><small>${esc(p.description)}</small></button>`).join('')
-    || '<p class="empty">No styles yet. Add .md files to the project\'s presets folder.</p>';
+  const all = [...project.presets, experimentPreset()];
+  $('#presets').innerHTML = all.map((p) =>
+    `<button class="preset ${p.experiment ? 'exp' : ''} ${p.id === job.presetId ? 'active' : ''}" data-id="${esc(p.id)}"><b>${p.experiment ? '✦ ' : ''}${esc(p.name)}</b><small>${esc(p.description)}</small></button>`).join('');
 }
 $('#presets').addEventListener('click', (e) => {
   const b = e.target.closest('.preset'); if (!b) return;
-  job.presetId = b.dataset.id; job.useChar = null; renderPresets(); renderBench(); renderJob();
+  job.presetId = b.dataset.id; job.useChar = null; job.textMode = null; renderPresets(); renderBench(); syncTextMode(); renderJob();
 });
 
 // ---------- brand pack: import / export / template, and what the pack holds ----------
@@ -676,6 +695,7 @@ async function renderBench() {
   const p = preset();
   benchImages = job.type === 'image' && job.imagePath ? [{ path: job.imagePath }] : styleBench(p).map((path) => ({ path }));
   $('#benchNote').textContent = job.type === 'image' ? 'your reference image: we beat it'
+    : p?.experiment ? `${benchImages.length}, one from each style: the bar to beat, never to copy`
     : p?.benchmarks?.length ? `${benchImages.length} from the ${p.name} style` : `${benchImages.length} from Library › Benchmarks`;
   const chars = project.characters || [];
   $('#charOpt').classList.toggle('hidden', !chars.length);
@@ -695,6 +715,7 @@ $('#textMode').addEventListener('click', (e) => { const b = e.target.closest('bu
 function syncTextMode() { const m = textModeFor(preset()); $$('#textMode button').forEach((x) => x.classList.toggle('active', x.dataset.t === m)); }
 function benchmarkLine() {
   if (job.type === 'image') return 'The attached reference image is the benchmark. Create something clearly better than it.';
+  if (preset()?.experiment && benchImages.length) return 'The benchmark images are the bar to beat: the result must look like none of them and be more professional than all of them.';
   if (benchImages.length) return 'The attached benchmark image(s) set the quality bar.';
   return 'No benchmark images attached: aim for top-tier Pinterest / Behance quality for this style.';
 }
@@ -725,6 +746,9 @@ function baseVars() {
     character_block: (() => { const c = activeCharacter(); return c ? `CHARACTER: ${c.name} (the CHARACTER MASTER image is the identity lock)\n${c.spec || ''}\nKeep the identity exactly. Do not redesign the character.`.trim() : ''; })(),
     research_rules: project.research?.trim() ? `\nRESEARCH RULES (follow these when searching and scoring):\n${project.research.trim()}\n` : '',
     refs_line: (job.benchSent ? `- Layout ideas: use the references you picked (they passed ${$('#passMark').value}% against the benchmark).\n` : '') + `- Quality bar: ${benchmarkLine()}`,
+    text_details: textModeFor(p) === 'free'
+      ? '- No text anywhere in the artwork. Keep the planned copy area clean, calm and big enough for the lines above.'
+      : '- Clear hierarchy: headline, then subline, then details, then CTA. Text 100% readable at phone size.',
     format: $('#format').value,
     preset_name: p ? p.name : 'No style',
     preset_rules: p ? p.body : '-',
@@ -771,7 +795,7 @@ function activeCharacter() {
   if (!on) return null;
   return chars.find((c) => c.id === p?.character || c.name.toLowerCase() === String(p?.character || '').toLowerCase()) || chars[0];
 }
-const styleBench = (p) => (p?.benchmarks?.length ? p.benchmarks.slice(0, 2) : generalBench.slice(0, 3));
+const styleBench = (p) => (p?.experiment ? p.benchmarks : p?.benchmarks?.length ? p.benchmarks.slice(0, 2) : generalBench.slice(0, 3));
 function logoFiles() {
   const l = project?.logo || {};
   if (!(job.useLogo ?? l.attach)) return [];
@@ -784,7 +808,7 @@ function designFiles({ bulk = false, refsOnly = false } = {}) {
   const ch = refsOnly ? null : activeCharacter();
   if (ch) add(ch.master, `CHARACTER MASTER for ${ch.name}: keep the identity exactly (face, silhouette, outfit, colours, proportions). Do not redesign the character.`);
   if (!bulk && job.type === 'image' && job.imagePath) add(job.imagePath, 'the reference design: make a clearly better design with the same purpose. Do not copy it.');
-  else for (const b of styleBench(p)) add(b, p?.role ? `STYLE benchmark for ${p.name}: ${p.role}` : 'benchmark: the quality bar for layout and finish. Match or beat it; do not copy its content, text or numbers.');
+  else for (const b of styleBench(p)) add(b, p?.experiment ? `BENCHMARK, ${p.role}` : p?.role ? `STYLE benchmark for ${p.name}: ${p.role}` : 'benchmark: the quality bar for layout and finish. Match or beat it; do not copy its content, text or numbers.');
   if (!refsOnly) for (const [f, what] of logoFiles()) add(f, `${what}: reproduce exactly as given, do not redraw, recolour or distort. Use the one that suits the background, small, per the brand rules.`);
   if (!bulk && !refsOnly) for (const a of attach) add(a, 'my sketch / reference: follow its layout and composition, not its rough look.');
   return list;
@@ -802,7 +826,7 @@ function rolesText(list) {
 // Text mode: exact copy rendered in the image, or no text (space left for the copy, added later in layout).
 const textModeFor = (p) => job.textMode || p?.text || project?.defaults?.text || 'exact';
 function textBlock(copy, mode) {
-  if (mode === 'free') return `TEXT: none. Render no letters, words, numbers or logos in the artwork. Leave clean, calm space for this copy, which is added later in layout:\n${textSpec(copy)}`;
+  if (mode === 'free') return `TEXT: none. Render no letters, words or numbers in the artwork, and draw no logos (only an attached official logo may be placed, small and exactly as given). Leave clean, calm space for this copy, which is added later in layout:\n${textSpec(copy)}`;
   return `TEXT (exact, verbatim; render each line once, in this order, spelled exactly as written)\n${textSpec(copy)}\nNo other words. Never print labels like "HEADLINE" or "CTA". No duplicate text, no watermark, no invented dates, prices or facts.`;
 }
 function generateMessage() {
@@ -1031,14 +1055,24 @@ function confirmBox(title, text, yes = 'Continue') {
 
 // ---------- Get images: the user clicks, the app reads the images on the ChatGPT page, the user ticks, the app saves ----------
 // In page: the generated images in this chat (big ones only, newest last, no duplicates).
-function pgCollectImages() {
+async function pgCollectImages() {
   const seen = new Set(), out = [];
-  for (const img of document.querySelectorAll('main img, [role="main"] img, img')) {
+  const nodes = [...document.querySelectorAll('img')];
+  for (const img of nodes) {
     const src = img.currentSrc || img.src || '';
-    if (!/^https:/.test(src) || seen.has(src)) continue;
-    if ((img.naturalWidth || 0) < 256 || (img.naturalHeight || 0) < 256) continue;
-    if (!/oaiusercontent|chatgpt\.com|openai|oaistatic/.test(src)) continue;
-    seen.add(src); out.push(src);
+    if (!src || seen.has(src)) continue;
+    const r = img.getBoundingClientRect();
+    const big = Math.max(img.naturalWidth || 0, img.naturalHeight || 0) >= 256 || (!img.complete && Math.max(r.width, r.height) >= 120);
+    if (!big) continue;
+    if (/^https:/.test(src) && !/oaiusercontent|chatgpt\.com|openai|oaistatic/.test(src)) continue;
+    if (/^https:/.test(src)) { seen.add(src); out.push(src); continue; }
+    if (/^(blob|data):/.test(src)) {
+      try {
+        const b = await (await fetch(src)).blob();
+        const d = await new Promise((res) => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(b); });
+        seen.add(src); out.push(d);
+      } catch {}
+    }
   }
   return out;
 }
@@ -1049,7 +1083,7 @@ async function getImages(chat) {
   if (!project) return;
   let urls = [];
   try { urls = await inPage(pgCollectImages); } catch {}
-  if (!urls.length) return toast('No finished images found in this chat yet.');
+  if (!urls.length) { setGpt(true); return toast('No finished images in this chat yet. If one is still drawing, wait until it is done, then try again.'); }
   urls = urls.slice(-40);
   toast(`Loading ${urls.length} image${urls.length > 1 ? 's' : ''}…`);
   const items = await api.inboxFetch(urls);
@@ -1385,3 +1419,6 @@ function renderBulkPresets() {
   } catch (err) { toast(err.message); }
 })();
 $('#saveBrand').addEventListener('click', () => setTimeout(renderSetup, 800));
+
+// Top bar credit: CREATEEZ by Litovation opens the website in the normal browser.
+$('#byLit').addEventListener('click', (e) => { e.preventDefault(); api.openSite(); });

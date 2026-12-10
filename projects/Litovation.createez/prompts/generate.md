@@ -15,9 +15,9 @@ BRAND KIT (must follow; colours are exact hex)
 {{brand}}
 
 DETAILS
-- Clear hierarchy: headline, then subline, then details, then CTA. Grid-aligned, safe margin at least 8% on every side.
+- Grid-aligned, safe margin at least 8% on every side.
+{{text_details}}
 {{refs_line}}
 - Neutral white balance, no yellow or sepia cast; brand colours stay true to their hex.
-- Text 100% readable at phone size.
 
 OUTPUT: {{format}}. Use this spec as written when generating (don't shorten or rewrite it). Generate now.

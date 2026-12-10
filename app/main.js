@@ -315,6 +315,14 @@ ipcMain.handle('inbox:fetch', async (_e, urls) => {
   const out = [];
   for (const [i, url] of urls.slice(0, 40).entries()) {
     try {
+      const m = /^data:(image\/[\w.+-]+);base64,(.+)$/.exec(url);
+      if (m) {   // images ChatGPT shows from memory (blob:) arrive as data URLs
+        const ext = m[1].includes('png') ? '.png' : m[1].includes('webp') ? '.webp' : m[1].includes('gif') ? '.gif' : '.jpg';
+        const p = path.join(dir, `img-${String(i + 1).padStart(2, '0')}${ext}`);
+        fs.writeFileSync(p, Buffer.from(m[2], 'base64'));
+        out.push({ url: url.slice(0, 64) + url.length, path: p });
+        continue;
+      }
       const res = await ses.fetch(url);
       if (!res.ok) continue;
       const type = res.headers.get('content-type') || '';
@@ -421,6 +429,7 @@ ipcMain.handle('bulk:save', (_e, name, text) => {
   return p;
 });
 
+ipcMain.handle('link:litovation', () => shell.openExternal('https://litovation.in/'));
 ipcMain.handle('file:open', (_e, p) => { if (insideProject(p)) shell.openPath(p); });
 
 ipcMain.handle('folder:open', (_e, sub) => {
