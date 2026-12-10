@@ -277,6 +277,7 @@ async function sendToChatGPT(text, paths = [], { send = true, clear = true, chat
   try {
     await ensureChatReady();
     let before = await inPage(pgFocusComposer);
+    for (let i = 0; !before && i < 25; i++) { await sleep(400); before = await inPage(pgFocusComposer); }   // page may still be drawing
     if (!before) throw new Error('nobox');
     if (clear && before.text.trim()) {          // remove an old draft (but keep fresh dictation when asked)
       await inPage(pgSelectAllComposer); realKey('Backspace'); await sleep(150);
@@ -300,14 +301,14 @@ async function sendToChatGPT(text, paths = [], { send = true, clear = true, chat
     }
 
     // 2. Paste each image (real paste from the clipboard).
-    const files = [...new Set(paths)];
-    for (const p of files) {
+    const imgs = [...new Set(paths)];
+    for (const p of imgs) {
       if (!(await api.copyImage(p))) continue;
       await inPage(pgFocusComposer);
       wv.paste();
       await sleep(700);
     }
-    if (files.length) await api.copy(text || '');   // leave the message text on the clipboard, not the last image
+    if (imgs.length) await api.copy(text || '');   // leave the message text on the clipboard, not the last image
 
     if (!send) { toast('Ready in ChatGPT. Press Enter there.'); return true; }
 
@@ -335,7 +336,7 @@ async function sendToChatGPT(text, paths = [], { send = true, clear = true, chat
     attach.clear(); renderAttach(); refreshImages();   // attachments go with one message only
     return true;
   } catch (err) {
-    console.log('send failed', err);
+    console.log('send failed', err && (err.stack || err.message || err));
     await api.copy(text);
     setGpt(true);
     toast("Couldn't reach ChatGPT's box. Copied: press Ctrl+V and Enter there.");
