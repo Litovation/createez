@@ -70,3 +70,9 @@ Rules in short lines: scene, subject, layout, camera and light, never-do's.
 ## Reusable parts
 Brand kit › **Add style / skill** takes a zip with a `style.md` (style folder), a `SKILL.md` (ChatGPT skill: becomes a style that calls it,
 its images become benchmarks, the zip is kept in chatgpt/skills) or a `character.md` (character folder).
+
+## Text, logo and copy skills (0.4.2)
+- **Exact** text: the quoted copy is rendered once; the logo is attached if "Attach the official logo" is on.
+- **No text**: no text and no logo in the image (both are added later in layout). Create and Bulk each have this toggle; it starts from the style's `text:` value.
+- `project.json` → `"skills": [...]` lists the ChatGPT skills used for copy. Prompts get them as `{{copy_skills}}`; the copy and plan prompts also get `{{brand}}`.
+- Put the skill zips in `chatgpt/skills/`; Setup asks ChatGPT to install them. A pack's `prompts/copy.md` and `prompts/bulk-plan.md` override the app's.

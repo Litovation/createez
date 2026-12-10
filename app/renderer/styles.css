@@ -41,6 +41,7 @@ body.gpt-open #main { margin-right: var(--drawer); }
 .by-lit b { color: var(--text); font-weight: 600; }
 .by-lit:hover b { color: #EC562F; }
 .preset.exp { border-style: dashed; border-color: var(--accent, #8B7CF6); }
+.bulk-opts { display: flex; gap: 8px; align-items: center; }
 .crumbs { font-size: 13px; } #topbar .top-right { margin-left: auto; } .crumbs b { font-weight: 600; } .crumbs .sep { color: var(--dim); margin: 0 8px; } #pageTitle { color: var(--muted); }
 .top-right { display: flex; gap: 10px; align-items: center; }
 .pill { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 99px; background: var(--surface); border: 1px solid var(--line); color: var(--muted); font-size: 12px; }

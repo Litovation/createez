@@ -674,7 +674,7 @@ async function startClipWatch() {
 }
 $('#askCopy').onclick = async () => {
   const text = fill(project.prompts.copy, {
-    project: project.name, topic: job.topic, format: $('#format').value,
+    ...baseVars(), project: project.name, topic: job.topic, format: $('#format').value,
     tone: project.brand?.tone || '', notes: '',
   });
   if (await sendToChatGPT(text)) startClipWatch();
@@ -741,13 +741,13 @@ function baseVars() {
     text_spec: textSpec(job.copy),
     text_block: textBlock(job.copy, textModeFor(p)),
     text_rule: textModeFor(p) === 'free'
-      ? 'No text in the artwork: render no letters, words, numbers or logos; leave clean space for the quoted lines, which are added later in layout.'
+      ? 'No text and no logo in the artwork: render no letters, words, numbers or logos; leave clean space for the quoted lines, which are added later in layout with the logo.'
       : 'Text is exact and verbatim: render each quoted line once, in order, spelled exactly as written. No other words, no labels like "HEADLINE" or "CTA", no duplicate text, no watermark.',
     character_block: (() => { const c = activeCharacter(); return c ? `CHARACTER: ${c.name} (the CHARACTER MASTER image is the identity lock)\n${c.spec || ''}\nKeep the identity exactly. Do not redesign the character.`.trim() : ''; })(),
     research_rules: project.research?.trim() ? `\nRESEARCH RULES (follow these when searching and scoring):\n${project.research.trim()}\n` : '',
     refs_line: (job.benchSent ? `- Layout ideas: use the references you picked (they passed ${$('#passMark').value}% against the benchmark).\n` : '') + `- Quality bar: ${benchmarkLine()}`,
     text_details: textModeFor(p) === 'free'
-      ? '- No text anywhere in the artwork. Keep the planned copy area clean, calm and big enough for the lines above.'
+      ? '- Keep the planned copy area clean, calm and big enough for the lines above.'
       : '- Clear hierarchy: headline, then subline, then details, then CTA. Text 100% readable at phone size.',
     format: $('#format').value,
     preset_name: p ? p.name : 'No style',
@@ -756,6 +756,7 @@ function baseVars() {
     passmark: $('#passMark').value,
     benchmark_line: benchmarkLine(),
     variations: job.variations,
+    copy_skills: (project.skills || []).length ? `Use these skills for the copy: ${project.skills.map((k) => '$' + k).join(', ')}.` : '',
     brand: guide ? `${brand}\n\nBRAND GUIDELINES (from the brand documents):\n${guide}` : brand,
   };
 }
@@ -809,7 +810,8 @@ function designFiles({ bulk = false, refsOnly = false } = {}) {
   if (ch) add(ch.master, `CHARACTER MASTER for ${ch.name}: keep the identity exactly (face, silhouette, outfit, colours, proportions). Do not redesign the character.`);
   if (!bulk && job.type === 'image' && job.imagePath) add(job.imagePath, 'the reference design: make a clearly better design with the same purpose. Do not copy it.');
   else for (const b of styleBench(p)) add(b, p?.experiment ? `BENCHMARK, ${p.role}` : p?.role ? `STYLE benchmark for ${p.name}: ${p.role}` : 'benchmark: the quality bar for layout and finish. Match or beat it; do not copy its content, text or numbers.');
-  if (!refsOnly) for (const [f, what] of logoFiles()) add(f, `${what}: reproduce exactly as given, do not redraw, recolour or distort. Use the one that suits the background, small, per the brand rules.`);
+  // No text = no logo either.
+  if (!refsOnly && textModeFor(p) !== 'free') for (const [f, what] of logoFiles()) add(f, `${what}: reproduce exactly as given, do not redraw, recolour or distort. Use the one that suits the background, small, per the brand rules.`);
   if (!bulk && !refsOnly) for (const a of attach) add(a, 'my sketch / reference: follow its layout and composition, not its rough look.');
   return list;
 }
@@ -826,7 +828,7 @@ function rolesText(list) {
 // Text mode: exact copy rendered in the image, or no text (space left for the copy, added later in layout).
 const textModeFor = (p) => job.textMode || p?.text || project?.defaults?.text || 'exact';
 function textBlock(copy, mode) {
-  if (mode === 'free') return `TEXT: none. Render no letters, words or numbers in the artwork, and draw no logos (only an attached official logo may be placed, small and exactly as given). Leave clean, calm space for this copy, which is added later in layout:\n${textSpec(copy)}`;
+  if (mode === 'free') return `TEXT AND LOGO: none. Render no letters, words, numbers or logos in the artwork (the logo is added later too). Leave clean, calm space for this copy, which is added later in layout:\n${textSpec(copy)}`;
   return `TEXT (exact, verbatim; render each line once, in this order, spelled exactly as written)\n${textSpec(copy)}\nNo other words. Never print labels like "HEADLINE" or "CTA". No duplicate text, no watermark, no invented dates, prices or facts.`;
 }
 function generateMessage() {
@@ -865,7 +867,7 @@ function renderJob() {
     ['Format', $('#format').value.split(' (')[0]],
     ['Pass mark', `${$('#passMark').value}%`],
     ['Variations', job.variations],
-    ['Text', textModeFor(preset()) === 'free' ? 'No text (space left)' : 'Exact copy'],
+    ['Text', textModeFor(preset()) === 'free' ? 'No text, no logo (space left)' : 'Exact copy'],
     ['Character', activeCharacter()?.name || ''],
     ['Attached', attach.size ? `${attach.size} image(s)` : ''],
   ].filter(([, v]) => v);
@@ -1350,11 +1352,11 @@ function itemText(it, mode = 'exact') {
 async function sendItem(i) {
   const it = plan.items[i];
   const pr = project.presets.find((p) => p.id === $('#bulkPreset').value) || project.presets[0];
-  const prevPreset = job.presetId; job.presetId = pr?.id;
+  const prevPreset = job.presetId, prevText = job.textMode; job.presetId = pr?.id; job.textMode = bulkTextMode;
   generalBench = (await api.listImages('benchmarks')).map((i) => i.path);
   const firstFiles = !plan.started ? designFiles({ bulk: true }) : [];
   const vars = { ...baseVars(), item: itemText(it, textModeFor(pr)), image_roles: rolesText(firstFiles) };
-  job.presetId = prevPreset;
+  job.presetId = prevPreset; job.textMode = prevText;
   const first = !plan.started;
   const msg = fill(project.prompts[first ? 'bulk-start' : 'bulk-item'], vars);
   bulkNaming = { prefix: itemPrefix(it), slot: it.type === 'carousel' ? 'slide' : 'v' };
@@ -1400,6 +1402,7 @@ wireDrop($('#planDrop'), async (files) => { const added = await api.bulkAdd(file
 
 function renderBulkPresets() {
   $('#bulkPreset').innerHTML = project.presets.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+  bulkTextMode = null; syncBulkText();
 }
 
 // ---------- boot ----------
@@ -1422,3 +1425,13 @@ $('#saveBrand').addEventListener('click', () => setTimeout(renderSetup, 800));
 
 // Top bar credit: CREATEEZ by Litovation opens the website in the normal browser.
 $('#byLit').addEventListener('click', (e) => { e.preventDefault(); api.openSite(); });
+
+// Bulk text: exact copy in the images, or no text (space left). Starts from the style's default; a click overrides it.
+let bulkTextMode = null;
+function bulkStyle() { return project?.presets.find((p) => p.id === $('#bulkPreset').value) || project?.presets[0]; }
+function syncBulkText() {
+  const m = bulkTextMode || bulkStyle()?.text || project?.defaults?.text || 'exact';
+  $$('#bulkText button').forEach((x) => x.classList.toggle('active', x.dataset.t === m));
+}
+$('#bulkText').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; bulkTextMode = b.dataset.t; syncBulkText(); });
+$('#bulkPreset').addEventListener('change', () => { bulkTextMode = null; syncBulkText(); });

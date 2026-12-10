@@ -14,7 +14,8 @@ BRAND KIT (must follow; colours are exact hex)
 
 RULES FOR EVERY DESIGN
 - {{text_rule}}
-- Clear hierarchy, safe margin at least 8% on every side, text 100% readable at phone size.
+- Safe margin at least 8% on every side.
+{{text_details}}
 - Neutral white balance, no yellow or sepia cast; brand colours true to hex.
 - A carousel is SEPARATE images, one per slide, in order.
 - Use this spec as written when generating (don't shorten or rewrite it).
