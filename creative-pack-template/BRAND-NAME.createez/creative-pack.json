@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "[brand-slug]-creative",
+  "projectFile": "project.json",
+  "instructions": "PROJECT-INSTRUCTIONS.md",
+  "firstMessage": "FIRST-MESSAGE.txt",
+  "characterMaster": "benchmarks/[00-MASTER-character-or-hero-asset].png",
+  "styleBenchmarks": {
+    "[style-a]": "benchmarks/a1-[name].png",
+    "[style-b]": "benchmarks/b1-[name].png"
+  },
+  "logos": {
+    "light": "kit/references/logo/logo-for-light-backgrounds.svg",
+    "dark": "kit/references/logo/logo-for-dark-backgrounds.svg"
+  },
+  "requiredCapabilities": ["image-generation"],
+  "optionalCapabilities": ["web-search", "figma"]
+}

@@ -1,0 +1,5 @@
+Use the attached Creative Pack as the source of truth for [BRAND NAME].
+
+Read PROJECT-INSTRUCTIONS.md and brand/. Inspect the benchmark images and official logos. Report what is accessible and any one-time setup still needed. Treat this as onboarding and wait for a creative brief.
+
+For every brief, use the current brief and the approved assets. Keep reference copy historical. Use the matching style benchmark for quality. Confirm real capabilities before claiming a skill or plugin is available.

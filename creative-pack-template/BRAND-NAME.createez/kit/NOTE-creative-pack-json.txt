@@ -1,0 +1,1 @@
+[Delete "characterMaster" if the brand has no mascot/identity sheet.]

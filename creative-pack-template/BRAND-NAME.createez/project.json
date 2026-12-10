@@ -1,0 +1,32 @@
+{
+  "name": "[BRAND NAME]",
+  "version": 1,
+  "brand": {
+    "colors": [
+      { "name": "[Primary]", "hex": "#000000" },
+      { "name": "[Accent]", "hex": "#000000" },
+      { "name": "[Dark]", "hex": "#000000" },
+      { "name": "[Tint]", "hex": "#FFFFFF" },
+      { "name": "White", "hex": "#FFFFFF" }
+    ],
+    "fonts": {
+      "headline": "[Font name + weight]",
+      "body": "[Font name + weight]"
+    },
+    "tone": "[3 to 5 words, e.g. Warm, clear, confident. Plain English. Positive framing.]",
+    "dos": [
+      "[One idea per post]",
+      "[Reserve clean copy space]",
+      "[Use the official logo file]"
+    ],
+    "donts": [
+      "[Invent claims, prices or offers]",
+      "[Reuse text from old benchmarks]",
+      "[Alter the logo or character]"
+    ]
+  },
+  "pinterest": { "account": "", "note": "Optional research. Use the nearest benchmark for composition and finish." },
+  "skills": [],
+  "passMark": 80,
+  "promptsVersion": 4
+}
