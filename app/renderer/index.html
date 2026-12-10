@@ -11,6 +11,7 @@
   <nav id="rail">
     <div class="rail-logo" title="CREATEEZ"><svg viewBox="0 0 24 24"><path d="M12 2l2.2 6.6L21 10l-6.8 1.6L12 18l-2.2-6.4L3 10l6.8-1.4z"/></svg></div>
     <button class="rail-btn active" data-page="create" title="Create"><svg viewBox="0 0 24 24"><path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.14-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14a.5.5 0 0 1 .96 0l1.58 6.14a2 2 0 0 0 1.44 1.44l6.14 1.58a.5.5 0 0 1 0 .96l-6.14 1.58a2 2 0 0 0-1.44 1.44l-1.58 6.14a.5.5 0 0 1-.96 0z"/><path d="M20 3v4M22 5h-4"/></svg><span>Create</span></button>
+    <button class="rail-btn" data-page="bulk" title="Bulk"><svg viewBox="0 0 24 24"><rect x="7" y="7" width="14" height="14" rx="2"/><path d="M3 15V5a2 2 0 0 1 2-2h10"/></svg><span>Bulk</span></button>
     <button class="rail-btn" data-page="gallery" title="Gallery"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span>Gallery</span></button>
     <button class="rail-btn" data-page="canvas" title="Edit studio"><svg viewBox="0 0 24 24"><path d="M15.7 21.3a1 1 0 0 1-1.4 0l-1.6-1.6a1 1 0 0 1 0-1.4l5.6-5.6a1 1 0 0 1 1.4 0l1.6 1.6a1 1 0 0 1 0 1.4z"/><path d="m18 13-1.4-6.9a1 1 0 0 0-.7-.8L3.2 2a1 1 0 0 0-1.2 1.2l3.3 12.7a1 1 0 0 0 .8.7L13 18"/><path d="m2.3 2.3 7.3 7.3"/><circle cx="11" cy="11" r="2"/></svg><span>Edit</span></button>
     <button class="rail-btn" data-page="library" title="Library"><svg viewBox="0 0 24 24"><path d="m16 6 4 14M12 6v14M8 8v12M4 4v16"/></svg><span>Library</span></button>
@@ -209,6 +210,54 @@
       </div>
     </section>
 
+    <!-- BULK -->
+    <section class="page" id="page-bulk">
+      <div class="page-head"><div><h2>Bulk</h2><p class="sub">Carousels first, then posts, then stories. Runs in its own Codex chat. One click sends one carousel or one post.</p></div>
+        <div class="head-actions">
+          <label class="mini-lbl">Model</label>
+          <select id="bulkModel">
+            <option value="GPT-6.2 Sol">GPT-6.2 Sol (recommended)</option>
+            <option value="GPT-6.2 Astra">GPT-6.2 Astra (uses limits faster)</option>
+          </select>
+          <button class="btn" id="getImagesBulk">Get images</button>
+        </div>
+      </div>
+
+      <div class="bulk-grid">
+        <div class="card">
+          <div class="seg" id="bulkSrcTabs"><button data-src="have" class="active">I have the content</button><button data-src="plan">Ask ChatGPT to plan it</button></div>
+          <div id="src-have" class="src">
+            <div class="drop slim" id="planDrop">Drop a .md or .csv (sheet → File › Download › CSV), or click to browse</div>
+            <label class="lbl">Or paste it</label>
+            <textarea id="planPaste" rows="6" placeholder="## Carousel 1: Title&#10;### Slide 1&#10;Line on the design&#10;### Slide 2&#10;…&#10;## Post 1: Title&#10;Line on the design"></textarea>
+            <div class="row-end tight"><button class="btn" id="usePaste">Use pasted content</button></div>
+          </div>
+          <div id="src-plan" class="src hidden">
+            <label class="lbl first">Brief</label>
+            <textarea id="planBrief" rows="3" placeholder="e.g. December content for Litovation: GST deadlines, year-end tips, festive greeting"></textarea>
+            <div class="counts">
+              <label>Carousels<input type="number" id="nCar" min="0" max="20" value="3" /></label>
+              <label>Slides each<input type="number" id="nSlides" min="2" max="10" value="5" /></label>
+              <label>Posts<input type="number" id="nPost" min="0" max="30" value="4" /></label>
+              <label>Stories<input type="number" id="nStory" min="0" max="30" value="2" /></label>
+            </div>
+            <div class="row-end tight"><button class="btn primary" id="askPlan">Ask ChatGPT for the plan (.md)</button></div>
+            <p class="hint">ChatGPT replies with a .md file. Click it in ChatGPT and it lands here.</p>
+          </div>
+          <label class="lbl">Plans in this project</label>
+          <div id="planFiles" class="plan-files"></div>
+        </div>
+
+        <div class="card">
+          <div class="queue-head">
+            <div><h3 id="planTitle">No plan loaded</h3><p class="hint" id="planStats"></p></div>
+            <select id="bulkPreset"></select>
+          </div>
+          <div id="queue"></div>
+        </div>
+      </div>
+    </section>
+
     <!-- LIBRARY -->
     <section class="page" id="page-library">
       <div class="page-head"><h2>Library</h2>
@@ -239,14 +288,34 @@
   <button id="gptEdge" title="Show / hide ChatGPT"><span>ChatGPT</span></button>
   <div id="drawer">
     <div class="drawer-bar">
+      <div class="seg small" id="chatTabs"><button data-chat="main" class="active">Work</button><button data-chat="bulk">Bulk · Codex</button></div>
       <button class="btn ghost sm" id="back" title="Back">‹</button>
       <button class="btn ghost sm" id="reload" title="Reload">⟳</button>
       <button class="btn ghost sm" id="home">New chat</button>
       <span class="grow"></span>
-      <button class="btn ghost sm" id="grabCopy2" title="Bring selected text into the Copy step">⤓ Use selected copy</button>
+      <button class="btn ghost sm" id="getImages" title="Pick images from this chat and save them to the dashboard">Get images</button>
+      <button class="btn ghost sm" id="grabCopy2" title="Bring selected text into the Copy step">Use selected copy</button>
       <button class="btn sm" id="hideGpt">Hide</button>
     </div>
-    <webview id="gpt" src="https://chatgpt.com/" partition="persist:chatgpt" allowpopups></webview>
+    <webview id="gpt" src="https://chatgpt.com/" partition="persist:chatgpt" webpreferences="backgroundThrottling=false" allowpopups></webview>
+    <webview id="gptBulk" class="hidden-wv" src="https://chatgpt.com/" partition="persist:chatgpt" webpreferences="backgroundThrottling=false" allowpopups></webview>
+  </div>
+
+  <!-- image picker -->
+  <div id="picker" class="modal hidden">
+    <div class="modal-card wide">
+      <div class="modal-head"><div><h2>Get images</h2><p class="sub" id="pickerSub"></p></div><button class="btn ghost sm" id="pickerClose">Close</button></div>
+      <div class="picker-grid" id="pickerGrid"></div>
+      <div class="row-end"><button class="btn ghost" id="pickerAll">Select all</button><button class="btn primary" id="pickerSave">Save selected</button></div>
+    </div>
+  </div>
+
+  <!-- confirm -->
+  <div id="confirmBox" class="modal hidden">
+    <div class="modal-card">
+      <h2 id="confirmTitle"></h2><p class="sub" id="confirmText"></p>
+      <div class="row-end"><button class="btn ghost" id="confirmNo">Cancel</button><button class="btn primary" id="confirmYes">Continue</button></div>
+    </div>
   </div>
 
   <div id="lightbox" class="hidden"><img id="lbImg" /></div>

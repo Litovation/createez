@@ -101,6 +101,14 @@ function listBrandDocs() {
   });
 }
 
+// ---- image naming: the dashboard says what is being made; saved images are numbered under that name ----
+let naming = { prefix: 'image', slot: 'img' };   // e.g. { prefix: 'carousel-02', slot: 'slide' }
+function nextImageName(ext) {
+  const dir = subDir('outputs');
+  const taken = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.startsWith(naming.prefix + '_' + naming.slot + '-')).length : 0;
+  return `${naming.prefix}_${naming.slot}-${String(taken + 1).padStart(2, '0')}${ext.toLowerCase()}`;
+}
+
 const subDir = (sub) => path.join(currentProjectDir, SUBS.includes(sub) ? sub : 'outputs');
 
 function listImages(sub) {
@@ -152,10 +160,12 @@ function setupChatSession() {
   // Downloads from ChatGPT: images -> outputs (shown in the dashboard); content plans (.md/.csv/.txt/.json) -> bulk.
   ses.on('will-download', (_e, item) => {
     if (!currentProjectDir) return;
-    const name = item.getFilename();
-    const isPlan = PLAN_EXT.test(name);
+    const original = item.getFilename();
+    const isPlan = PLAN_EXT.test(original);
     const outDir = isPlan ? path.join(currentProjectDir, 'bulk') : subDir('outputs');
     fs.mkdirSync(outDir, { recursive: true });
+    // Images are named by the app after what's being made (e.g. carousel-02_slide-03.png), so it knows where they belong.
+    const name = isPlan ? original : nextImageName(path.extname(original) || '.png');
     const savePath = uniquePath(outDir, name);
     item.setSavePath(savePath);
     item.once('done', (_ev, state) => {
@@ -212,6 +222,44 @@ ipcMain.handle('images:add', (_e, sub, filePaths) => {
     added.push(target);
   }
   return added;
+});
+
+ipcMain.handle('naming:set', (_e, n) => { naming = { prefix: String(n.prefix || 'image').replace(/[^\w\-]+/g, '-'), slot: String(n.slot || 'img').replace(/[^\w\-]+/g, '-') }; return true; });
+
+// "Get images": on the user's click, fetch the chosen ChatGPT images (with the user's own login) into a
+// temporary inbox, so the picker can show them; only the ones the user ticks are saved.
+ipcMain.handle('inbox:fetch', async (_e, urls) => {
+  if (!currentProjectDir) return [];
+  const dir = path.join(currentProjectDir, '.inbox');
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  const ses = session.fromPartition(PARTITION);
+  const out = [];
+  for (const [i, url] of urls.slice(0, 40).entries()) {
+    try {
+      const res = await ses.fetch(url);
+      if (!res.ok) continue;
+      const type = res.headers.get('content-type') || '';
+      if (!type.startsWith('image/')) continue;
+      const ext = type.includes('png') ? '.png' : type.includes('webp') ? '.webp' : type.includes('gif') ? '.gif' : '.jpg';
+      const p = path.join(dir, `img-${String(i + 1).padStart(2, '0')}${ext}`);
+      fs.writeFileSync(p, Buffer.from(await res.arrayBuffer()));
+      out.push({ url, path: p });
+    } catch (err) { console.log('fetch failed', err.message); }
+  }
+  return out;
+});
+ipcMain.handle('inbox:save', (_e, paths) => {
+  if (!currentProjectDir) return [];
+  const saved = [];
+  for (const p of paths) {
+    if (!insideProject(p) || !fs.existsSync(p)) continue;
+    const target = uniquePath(subDir('outputs'), nextImageName(path.extname(p)));
+    fs.renameSync(p, target);
+    saved.push(target);
+  }
+  fs.rmSync(path.join(currentProjectDir, '.inbox'), { recursive: true, force: true });
+  return saved;
 });
 
 ipcMain.handle('images:delete', (_e, p) => {

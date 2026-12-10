@@ -1,4 +1,4 @@
-# CREATEEZ (prototype v0.4, Windows)
+# CREATEEZ (prototype v0.4.1, Windows)
 
 A calm dark creative dashboard with ChatGPT tucked inside. **One click on a CREATEEZ button = one message filled and sent in ChatGPT.**
 You select the copy you like and click download on the images; they show up in the dashboard.
@@ -8,6 +8,8 @@ No API: it uses your own ChatGPT plan.
 Download the Windows zip, extract, run `CREATEEZ.exe` (Windows may warn: More info → Run anyway).
 
 1. **Log in to ChatGPT** in the right drawer once (email works best). It hides itself after login; the **ChatGPT tab on the right edge** brings it back anytime.
+   ChatGPT is an overlay: it keeps running full-size under the dashboard and only shows when you open it (or a send needs you).
+   Two chats live there: **Work** (normal designs, ChatGPT's Work mode) and **Bulk · Codex**.
 2. **Create**, step by step:
    1. **Input:** Scenario/topic, Copy (locked, never rewritten) or Reference image (becomes the benchmark).
    2. **Copy** (scenario only): *Ask ChatGPT for copy* → select the option you like in ChatGPT → *Use selected text* → *Copy approved*.
@@ -17,8 +19,14 @@ Download the Windows zip, extract, run `CREATEEZ.exe` (Windows may warn: More in
 3. **Edit studio** (separate from the steps): open any image, paint on it (every stroke is a layer), drop **numbered comment pins**
    on exact spots, type or dictate (mic = ChatGPT's own dictation) a note, then **Send edit** or press Enter.
    *Use in new design* attaches a sketch to your next Create › Generate.
-4. **Library:** Benchmarks (your quality bar), References, Sketches.
-5. **Brand kit:** edit colours, fonts, tone, do/don't and skills, then Save. Upload any file under Documents;
+4. **Bulk** (carousels → posts → stories, in the Codex chat):
+   - Content: drop/browse a `.md` or `.csv` (columns `type, title, slide, copy`), paste it, or *Ask ChatGPT for the plan* and click the `.md` file it gives you; it loads here.
+   - Each item shows its copy (editable). **Send** / **Send next** = one message for one carousel (separate images, one per slide) or one post/story.
+   - Model: **GPT-6.2 Sol** (recommended). Astra asks first because it uses limits faster; the choice is applied in the Codex chat.
+5. **Get images** (drawer or Bulk page): the app reads the images in the chat, you tick the ones you want, it saves them named after
+   what was sent (e.g. `december-plan_carousel-01_slide-03.png`), so they show under the right item.
+6. **Library:** Benchmarks (your quality bar), References, Sketches.
+7. **Brand kit:** edit colours, fonts, tone, do/don't and skills, then Save. Upload any file under Documents;
    text files (.md, .txt) can be edited there and are added to every prompt.
 
 ## Project folder (`Documents/CREATEEZ/<name>.createez`)
@@ -26,7 +34,8 @@ Download the Windows zip, extract, run `CREATEEZ.exe` (Windows may warn: More in
 project.json   brand kit, pass mark, skills
 brand/         brand documents (guidelines etc.)
 presets/       one .md per style (skill: name links your ChatGPT skill)
-prompts/       copy.md, refs.md, generate.md, edit.md: the messages each button sends
+prompts/       copy.md, refs.md, generate.md, edit.md, bulk-*.md: the messages each button sends
+bulk/          content plans (.md / .csv)
 benchmarks/    references/    sketches/    outputs/
 ```
 Zip the folder to share a full setup with another team.

@@ -3,7 +3,9 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => document.querySelectorAll(s);
 const api = window.createez;
-const wv = $('#gpt');
+const wvMain = $('#gpt');        // normal work: ChatGPT in Work mode
+const wvBulk = $('#gptBulk');    // bulk runs: its own Codex chat
+let wv = wvMain;                 // the chat that sends, mic and "Get images" act on
 
 let project = null;
 const attach = new Set();        // image paths to attach to the next ChatGPT message
@@ -29,8 +31,9 @@ const preset = () => project.presets.find((p) => p.id === job.presetId);
 function showPage(name) {
   $$('.rail-btn[data-page]').forEach((b) => b.classList.toggle('active', b.dataset.page === name));
   $$('.page').forEach((p) => p.classList.toggle('active', p.id === `page-${name}`));
-  $('#pageTitle').textContent = { create: 'Create', gallery: 'Gallery', canvas: 'Edit studio', library: 'Library', brand: 'Brand kit' }[name];
-  if (name === 'gallery' || name === 'library' || name === 'create') refreshImages();
+  $('#pageTitle').textContent = { create: 'Create', gallery: 'Gallery', canvas: 'Edit studio', bulk: 'Bulk', library: 'Library', brand: 'Brand kit' }[name];
+  if (name === 'gallery' || name === 'library' || name === 'create' || name === 'bulk') refreshImages();
+  if (name === 'bulk') renderPlanFiles();
 }
 $$('.rail-btn[data-page]').forEach((b) => b.addEventListener('click', () => showPage(b.dataset.page)));
 
@@ -45,7 +48,37 @@ $('#gptToggleTop').onclick = () => setGpt(!gptOpen());
 $('#hideGpt').onclick = () => setGpt(false);
 $('#back').onclick = () => wv.canGoBack() && wv.goBack();
 $('#reload').onclick = () => wv.reload();
-$('#home').onclick = () => wv.loadURL('https://chatgpt.com/');
+$('#home').onclick = () => { wv.loadURL('https://chatgpt.com/'); workDone = false; codexOn = false; };
+
+// Which chat is in front: Work (normal designs) or Bulk · Codex. Both keep running full-size underneath.
+function useChat(which) {
+  wv = which === 'bulk' ? wvBulk : wvMain;
+  wvMain.classList.toggle('hidden-wv', wv !== wvMain);
+  wvBulk.classList.toggle('hidden-wv', wv !== wvBulk);
+  $$('#chatTabs button').forEach((b) => b.classList.toggle('active', b.dataset.chat === which));
+}
+$$('#chatTabs button').forEach((b) => b.onclick = () => { useChat(b.dataset.chat); if (b.dataset.chat === 'bulk') ensureCodex(true); });
+
+// Normal chat runs in ChatGPT's "Work" mode (not "Chat"). One real click on the Work switch, once per page load.
+let workDone = false;
+function pgWorkSwitch() {
+  const els = [...document.querySelectorAll('button, [role="tab"], [role="radio"], [role="option"]')].filter((b) => b.offsetParent);
+  const w = els.find((b) => (b.innerText || '').trim() === 'Work');
+  if (!w) return null;
+  const on = ['aria-selected', 'aria-pressed', 'aria-checked'].some((a) => w.getAttribute(a) === 'true') || /^(active|on|checked)$/.test(w.dataset.state || '');
+  const r = w.getBoundingClientRect();
+  return { on, x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+async function ensureWorkMode() {
+  if (workDone || wv !== wvMain) return;
+  try {
+    const w = await inPage(pgWorkSwitch);
+    if (!w) return;                       // no switch on this screen (e.g. inside an existing chat)
+    if (!w.on) { realClick(w.x, w.y); await sleep(500); }
+    workDone = true;
+  } catch {}
+}
+wvMain.addEventListener('did-navigate', () => { workDone = false; });
 
 function setLoggedIn(on) {
   $('#gptStatus').classList.toggle('on', on);
@@ -184,14 +217,15 @@ function pgSelectAllComposer() {
   return true;
 }
 
+// ChatGPT stays full-size under the dashboard (an overlay, never minimised), so it can be typed into without opening it.
 async function ensureChatReady() {
-  setGpt(true);
-  await sleep(300);   // let the drawer slide in so ChatGPT has its real size
   if (wv.isLoading()) await new Promise((r) => wv.addEventListener('did-stop-loading', r, { once: true }));
   wv.focus();
+  await ensureWorkMode();
 }
 
-async function sendToChatGPT(text, paths = [], { send = true, clear = true } = {}) {
+async function sendToChatGPT(text, paths = [], { send = true, clear = true, chat = 'main' } = {}) {
+  useChat(chat);
   setBusy(true);
   try {
     await ensureChatReady();
@@ -244,7 +278,7 @@ async function sendToChatGPT(text, paths = [], { send = true, clear = true } = {
       for (let i = 0; i < 10 && !sent; i++) { await sleep(200); sent = await inPage(pgWasSent); }
       if (sent) break;
     }
-    if (!sent) { toast('The message is in ChatGPT but did not send. Press Enter there.'); return true; }
+    if (!sent) { setGpt(true); toast('The message is in ChatGPT but did not send. Press Enter there.'); return true; }
 
     toast('Sent to ChatGPT.');
     attach.clear(); renderAttach(); refreshImages();   // attachments go with one message only
@@ -252,19 +286,20 @@ async function sendToChatGPT(text, paths = [], { send = true, clear = true } = {
   } catch (err) {
     console.log('send failed', err);
     await api.copy(text);
+    setGpt(true);
     toast("Couldn't reach ChatGPT's box. Copied: press Ctrl+V and Enter there.");
     return false;
   } finally { setBusy(false); }
 }
 
 // Buttons show "Sending…" while a message goes out, so a second click can't send twice.
-const SEND_BUTTONS = ['#askCopy', '#findRefs', '#generate', '#sendEdit'];
+const SEND_BUTTONS = ['#askCopy', '#findRefs', '#generate', '#sendEdit', '#askPlan', '#sendNext'];
 function setBusy(on) {
   for (const id of SEND_BUTTONS) {
-    const b = $(id); if (!b) continue;
+    for (const b of id === '#sendNext' ? $$('[data-send-item], #sendNext') : [$(id)]) { if (!b) continue;
     if (on) { b.dataset.label = b.dataset.label || b.textContent; b.textContent = 'Sending…'; b.disabled = true; }
     else if (b.dataset.label) { b.textContent = b.dataset.label; b.disabled = false; }
-  }
+  } }
 }
 
 // The user selects text in ChatGPT, then clicks: we bring that selection in (like a copy button).
@@ -757,15 +792,364 @@ $('#micBtn').onclick = async () => {
   else toast('Got it. Press Enter (or Send edit) to send.');
 };
 
+
+// ---------- small modal confirm ----------
+function confirmBox(title, text, yes = 'Continue') {
+  return new Promise((resolve) => {
+    $('#confirmTitle').textContent = title; $('#confirmText').textContent = text; $('#confirmYes').textContent = yes;
+    $('#confirmBox').classList.remove('hidden');
+    const done = (v) => { $('#confirmBox').classList.add('hidden'); resolve(v); };
+    $('#confirmYes').onclick = () => done(true); $('#confirmNo').onclick = () => done(false);
+  });
+}
+
+// ---------- Get images: the user clicks, the app reads the images on the ChatGPT page, the user ticks, the app saves ----------
+// In page: the generated images in this chat (big ones only, newest last, no duplicates).
+function pgCollectImages() {
+  const seen = new Set(), out = [];
+  for (const img of document.querySelectorAll('main img, [role="main"] img, img')) {
+    const src = img.currentSrc || img.src || '';
+    if (!/^https:/.test(src) || seen.has(src)) continue;
+    if ((img.naturalWidth || 0) < 256 || (img.naturalHeight || 0) < 256) continue;
+    if (!/oaiusercontent|chatgpt\.com|openai|oaistatic/.test(src)) continue;
+    seen.add(src); out.push(src);
+  }
+  return out;
+}
+const savedUrls = new Set(JSON.parse(localStorage.getItem('savedUrls') || '[]'));
+let pickerItems = [];
+async function getImages(chat) {
+  if (chat) useChat(chat);
+  if (!project) return;
+  let urls = [];
+  try { urls = await inPage(pgCollectImages); } catch {}
+  if (!urls.length) return toast('No finished images found in this chat yet.');
+  urls = urls.slice(-40);
+  toast(`Loading ${urls.length} image${urls.length > 1 ? 's' : ''}…`);
+  const items = await api.inboxFetch(urls);
+  if (!items.length) return toast("Couldn't load the images. Try again when they've finished.");
+  pickerItems = items.map((it) => ({ ...it, on: !savedUrls.has(it.url), saved: savedUrls.has(it.url) }));
+  const name = currentNaming();
+  $('#pickerSub').textContent = `${items.length} found in the ${wv === wvBulk ? 'Bulk · Codex' : 'Work'} chat. Saved as ${name.prefix}_${name.slot}-01, -02…`;
+  renderPicker();
+  $('#picker').classList.remove('hidden');
+}
+function renderPicker() {
+  $('#pickerGrid').innerHTML = pickerItems.map((it, i) =>
+    `<label class="pick ${it.on ? 'on' : ''}"><input type="checkbox" data-i="${i}" ${it.on ? 'checked' : ''} /><img src="${fileUrl(it.path)}" />${it.saved ? '<em>saved before</em>' : ''}</label>`).join('');
+  const n = pickerItems.filter((x) => x.on).length;
+  $('#pickerSave').textContent = n ? `Save ${n} selected` : 'Save selected';
+  $('#pickerSave').disabled = !n;
+}
+$('#pickerGrid').addEventListener('change', (e) => { const i = +e.target.dataset.i; if (pickerItems[i]) { pickerItems[i].on = e.target.checked; renderPicker(); } });
+$('#pickerAll').onclick = () => { const all = pickerItems.every((x) => x.on); pickerItems.forEach((x) => x.on = !all); renderPicker(); };
+$('#pickerClose').onclick = () => $('#picker').classList.add('hidden');
+$('#pickerSave').onclick = async () => {
+  const chosen = pickerItems.filter((x) => x.on);
+  await api.setNaming(currentNaming());
+  const saved = await api.inboxSave(chosen.map((x) => x.path));
+  chosen.forEach((x) => savedUrls.add(x.url));
+  localStorage.setItem('savedUrls', JSON.stringify([...savedUrls].slice(-500)));
+  $('#picker').classList.add('hidden');
+  toast(`Saved ${saved.length} image${saved.length === 1 ? '' : 's'}.`);
+  refreshImages(); renderQueue();
+};
+$('#getImages').onclick = () => getImages();
+$('#getImagesBulk').onclick = () => getImages('bulk');
+
+// What the next saved images are called. Bulk: after the item last sent. Otherwise: after the project and design type.
+const slug = (x) => String(x || '').toLowerCase().replace(/\.[a-z]+$/, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 32) || 'design';
+let bulkNaming = null;
+function currentNaming() {
+  if (wv === wvBulk && bulkNaming) return bulkNaming;
+  return { prefix: `${slug(project?.name)}-${slug(job.format || 'design')}`, slot: 'v' };
+}
+
+// ---------- Model for the bulk chat: GPT-6.2 Sol by default ----------
+const MODEL_DEFAULT = 'GPT-6.2 Sol';
+let bulkModel = localStorage.getItem('bulkModel') || MODEL_DEFAULT;
+let modelApplied = null;
+$('#bulkModel').value = bulkModel;
+$('#bulkModel').onchange = async (e) => {
+  const v = e.target.value;
+  if (/astra/i.test(v)) {
+    const ok = await confirmBox('Switch to GPT-6.2 Astra?', 'Astra uses up your ChatGPT limits much faster than GPT-6.2 Sol. For bulk runs Sol is recommended. Continue anyway?', 'Use Astra');
+    if (!ok) { e.target.value = bulkModel; return; }
+  }
+  bulkModel = v; localStorage.setItem('bulkModel', v);
+  await ensureCodex(false);
+  await applyModel(true);
+};
+// In page: the model picker button (its text shows the model, e.g. "GPT-6.2 Sol").
+function pgModelButton() {
+  const bs = [...document.querySelectorAll('button, [role="combobox"]')].filter((b) => b.offsetParent);
+  const b = bs.find((x) => /GPT-?\d/i.test(x.innerText || '') && !/^(ChatGPT|Codex)\b/.test((x.innerText || '').trim()) && (x.innerText || '').length < 40) ||
+    bs.find((x) => /model/i.test(x.getAttribute('aria-label') || '') || /model-switcher/i.test(x.dataset.testid || ''));
+  if (!b) return null;
+  const r = b.getBoundingClientRect();
+  return { text: (b.innerText || '').trim(), x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+// In page: the menu entry for a model name.
+function pgModelItem(name) {
+  const items = [...document.querySelectorAll('[role="menuitem"], [role="menuitemradio"], [role="option"], [role="radio"], [role="menu"] button, [role="listbox"] *')].filter((x) => x.offsetParent);
+  const n = name.toLowerCase();
+  const it = items.find((x) => (x.innerText || '').trim().toLowerCase().startsWith(n)) || items.find((x) => (x.innerText || '').toLowerCase().includes(n));
+  if (!it) return null;
+  const r = it.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+async function applyModel(loud) {
+  const prev = wv; useChat('bulk');
+  try {
+    if (wvBulk.isLoading()) await new Promise((r) => wvBulk.addEventListener('did-stop-loading', r, { once: true }));
+    const btn = await inPage(pgModelButton);
+    if (!btn) { if (loud) toast(`Couldn't find the model picker. Choose ${bulkModel} in the Bulk chat yourself.`); return false; }
+    if (btn.text.toLowerCase().includes(bulkModel.toLowerCase())) { modelApplied = bulkModel; if (loud) toast(`${bulkModel} is on.`); return true; }
+    realClick(btn.x, btn.y); await sleep(600);
+    const it = await inPage(pgModelItem, bulkModel);
+    if (!it) { realKey('Escape'); if (loud) { setGpt(true); toast(`Pick ${bulkModel} in the menu yourself.`); } return false; }
+    realClick(it.x, it.y); await sleep(500);
+    modelApplied = bulkModel;
+    if (loud) toast(`Switched the Bulk chat to ${bulkModel}.`);
+    return true;
+  } catch { return false; } finally { if (prev === wvMain && !gptOpen()) useChat('main'); }
+}
+wvBulk.addEventListener('did-navigate', () => { modelApplied = null; });
+
+// The Bulk chat runs in Codex: the app opens ChatGPT's top-left switcher ("ChatGPT ▾") and picks "Codex", with real clicks.
+let codexOn = false;
+function pgProductSwitch() {
+  const els = [...document.querySelectorAll('button, [role="button"], [role="combobox"]')].filter((b) => b.offsetParent);
+  const b = els.find((x) => { const r = x.getBoundingClientRect(); return r.top < 140 && /^(ChatGPT|Codex)\b/.test((x.innerText || '').trim()) && (x.innerText || '').trim().length < 24; });
+  if (!b) return null;
+  const r = b.getBoundingClientRect();
+  return { text: (b.innerText || '').trim(), x: r.left + r.width / 2, y: r.top + r.height / 2, url: location.href };
+}
+function pgMenuEntry(name) {
+  const els = [...document.querySelectorAll('[role="menuitem"], [role="menuitemradio"], [role="option"], [role="menu"] a, [role="menu"] button, [role="menu"] div, [data-radix-popper-content-wrapper] *')].filter((x) => x.offsetParent);
+  const it = els.find((x) => (x.innerText || '').trim().split('\n')[0].trim() === name);
+  if (!it) return null;
+  const r = it.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+async function ensureCodex(loud) {
+  if (codexOn) return true;
+  const prev = wv; wv = wvBulk;
+  try {
+    if (wvBulk.isLoading()) await new Promise((r) => wvBulk.addEventListener('did-stop-loading', r, { once: true }));
+    let sw = await inPage(pgProductSwitch);
+    if (sw && (/^Codex/.test(sw.text) || /\/codex/.test(sw.url))) return (codexOn = true);
+    if (!sw) { if (loud) { setGpt(true); toast('Switch the Bulk chat to Codex: top-left "ChatGPT ▾" › Codex.'); } return false; }
+    realClick(sw.x, sw.y); await sleep(600);
+    const it = await inPage(pgMenuEntry, 'Codex');
+    if (!it) { realKey('Escape'); if (loud) { setGpt(true); toast('Pick Codex in the top-left menu yourself.'); } return false; }
+    realClick(it.x, it.y); await sleep(1500);
+    if (wvBulk.isLoading()) await new Promise((r) => wvBulk.addEventListener('did-stop-loading', r, { once: true }));
+    await sleep(800);
+    sw = await inPage(pgProductSwitch);
+    codexOn = !sw || /^Codex/.test(sw.text) || /\/codex/.test(sw.url);
+    if (loud) toast(codexOn ? 'Bulk chat switched to Codex.' : 'Check the Bulk chat is on Codex (top-left menu).');
+    return codexOn;
+  } catch { return false; } finally { wv = prev; }
+}
+wvBulk.addEventListener('did-navigate', (e) => { if (!/\/codex/.test(e.url)) codexOn = false; });
+
+// ---------- Bulk: a plan (.md or .csv) becomes a queue; one click sends one carousel / post / story ----------
+const TYPE_ORDER = { carousel: 0, post: 1, story: 2 };
+let plan = null;   // { file, name, items: [{ key, type, n, title, slides: [text], status }] }
+
+function parseCSV(text) {
+  const rows = []; let row = [], cell = '', q = false;
+  const sep = text.split('\n')[0].includes('\t') && !text.split('\n')[0].includes(',') ? '\t' : ',';
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') q = false; else cell += c; }
+    else if (c === '"') q = true;
+    else if (c === sep) { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter((r) => r.some((x) => x.trim()));
+}
+function parsePlan(text, fileName) {
+  const items = [];
+  const add = (type, n, title) => { const it = { type, n: n || items.filter((x) => x.type === type).length + 1, title: (title || '').trim(), slides: [] }; items.push(it); return it; };
+  let name = fileName.replace(/\.[a-z]+$/i, '');
+  if (/\.(csv|tsv)$/i.test(fileName) || (!/^\s*#/m.test(text) && /^[^\n]*type[^\n]*[,\t]/i.test(text))) {
+    const rows = parseCSV(text);
+    const head = rows.shift().map((h) => h.trim().toLowerCase());
+    const col = (...names) => head.findIndex((h) => names.some((n) => h.includes(n)));
+    const cT = col('type', 'format'), cTi = col('title', 'topic', 'name'), cS = col('slide'), cC = col('copy', 'text', 'line', 'content');
+    const groups = new Map();
+    for (const r of rows) {
+      const type = /story/i.test(r[cT]) ? 'story' : /post|single/i.test(r[cT]) ? 'post' : 'carousel';
+      const title = cTi >= 0 ? r[cTi] : '';
+      const key = type + '|' + title;
+      if (!groups.has(key)) groups.set(key, add(type, 0, title));
+      const copy = (cC >= 0 ? r[cC] : r.filter((_, i) => i !== cT && i !== cTi && i !== cS).join('\n')).replace(/\\n/g, '\n').trim();
+      if (copy) groups.get(key).slides.push(copy);
+    }
+  } else {
+    let cur = null, slide = null;
+    for (const raw of text.split(/\r?\n/)) {
+      const line = raw.trim();
+      let m;
+      if ((m = line.match(/^#\s+(.+)/))) { name = m[1].replace(/\.md$/i, '').trim(); continue; }
+      if ((m = line.match(/^#{2}\s*\**\s*(carousel|post|story)\s*(\d+)?\s*[:.\-–—]?\s*(.*?)\**$/i))) { cur = add(m[1].toLowerCase(), +m[2] || 0, m[3]); slide = null; continue; }
+      if (!cur) continue;
+      if ((m = line.match(/^#{3,}\s*\**\s*slide\s*(\d+)?/i))) { slide = cur.slides.push('') - 1; continue; }
+      if (/^```/.test(line)) continue;
+      if (!line && slide === null) continue;
+      const clean = line.replace(/^[-*]\s+/, '');
+      if (slide === null) { slide = cur.slides.push('') - 1; }
+      cur.slides[slide] = (cur.slides[slide] ? cur.slides[slide] + '\n' : '') + clean;
+    }
+    items.forEach((it) => { it.slides = it.slides.map((x) => x.trim()).filter(Boolean); });
+  }
+  items.forEach((it) => { if (it.type !== 'carousel') it.slides = [it.slides.join('\n')]; it.key = `${it.type}-${String(it.n).padStart(2, '0')}`; it.status = 'todo'; });
+  items.sort((a, b) => TYPE_ORDER[a.type] - TYPE_ORDER[b.type] || a.n - b.n);
+  return { name, items: items.filter((it) => it.slides.some(Boolean)) };
+}
+
+const planState = (file) => JSON.parse(localStorage.getItem('plan:' + file) || '{}');
+function savePlanState() {
+  if (!plan) return;
+  const st = { started: plan.started, items: {} };
+  plan.items.forEach((it) => { st.items[it.key] = { status: it.status, slides: it.slides }; });
+  localStorage.setItem('plan:' + plan.file, JSON.stringify(st));
+}
+async function loadPlan(file) {
+  const text = await api.bulkRead(file);
+  if (text == null) return toast("Couldn't read that plan.");
+  const parsed = parsePlan(text, file.split(/[\\/]/).pop());
+  if (!parsed.items.length) return toast('No carousels, posts or stories found. Use "## Carousel 1: Title" and "### Slide 1" headings, or a CSV with type, title, slide, copy columns.');
+  const st = planState(file);
+  parsed.items.forEach((it) => { const s = st.items?.[it.key]; if (s) { it.status = s.status; if (s.slides?.length) it.slides = s.slides; } });
+  plan = { file, ...parsed, started: !!st.started };
+  localStorage.setItem('lastPlan', file);
+  renderQueue(); renderPlanFiles();
+  showPage('bulk');
+}
+async function renderPlanFiles() {
+  if (!project) return;
+  const files = await api.bulkList();
+  $('#planFiles').innerHTML = files.length
+    ? files.map((f) => `<button class="plan-file ${plan && plan.file === f.path ? 'active' : ''}" data-plan="${esc(f.path)}">${esc(f.name)}</button>`).join('')
+    : '<p class="empty">No plans yet.</p>';
+}
+$('#planFiles').addEventListener('click', (e) => { const b = e.target.closest('[data-plan]'); if (b) loadPlan(b.dataset.plan); });
+
+const TYPE_LABEL = { carousel: 'Carousel', post: 'Post', story: 'Story' };
+const SIZE = { carousel: '4:5 (1080×1350)', post: '4:5 (1080×1350)', story: '9:16 (1080×1920)' };
+const itemPrefix = (it) => `${slug(plan.name)}_${it.key}`;
+
+async function renderQueue() {
+  if (!plan) { $('#planTitle').textContent = 'No plan loaded'; $('#planStats').textContent = ''; $('#queue').innerHTML = '<p class="empty">Load a plan on the left. Carousels come first, then posts, then stories.</p>'; return; }
+  const c = (t) => plan.items.filter((x) => x.type === t).length;
+  const done = plan.items.filter((x) => x.status === 'sent').length;
+  $('#planTitle').textContent = plan.name;
+  $('#planStats').textContent = [c('carousel') && `${c('carousel')} carousels`, c('post') && `${c('post')} posts`, c('story') && `${c('story')} stories`].filter(Boolean).join(' · ') + ` · ${done}/${plan.items.length} sent`;
+  const outputs = project ? await api.listImages('outputs') : [];
+  const next = plan.items.find((x) => x.status !== 'sent');
+  $('#queue').innerHTML = `<div class="queue-bar"><span class="hint">${next ? `Next: ${TYPE_LABEL[next.type]} ${next.n}${next.title ? ' · ' + esc(next.title) : ''}` : 'All sent. Use Get images to bring them in.'}</span>
+      ${next ? `<button class="btn primary" id="sendNext">Send next</button>` : ''}</div>` +
+    plan.items.map((it, i) => {
+      const imgs = outputs.filter((o) => o.name.startsWith(itemPrefix(it) + '_')).sort((a, b) => a.name.localeCompare(b.name));
+      const slides = it.slides.map((t, j) => `<div class="slide"><span class="mini-lbl">${it.type === 'carousel' ? `Slide ${j + 1}` : 'Copy'}</span><textarea rows="${Math.min(4, t.split('\n').length + 1)}" data-item="${i}" data-slide="${j}">${esc(t)}</textarea></div>`).join('');
+      return `<div class="q-item ${it.status} ${it === next ? 'next' : ''}">
+        <div class="q-head"><div><b>${TYPE_LABEL[it.type]} ${it.n}</b>${it.title ? ` <span>${esc(it.title)}</span>` : ''}
+          <small>${it.type === 'carousel' ? `${it.slides.length} slides · ` : ''}${SIZE[it.type]}</small></div>
+          <div class="row-end tight"><span class="badge ${it.status}">${it.status === 'sent' ? `Sent · ${imgs.length} saved` : 'To do'}</span>
+          <button class="btn sm ${it === next ? 'primary' : ''}" data-send-item="${i}">${it.status === 'sent' ? 'Send again' : 'Send'}</button></div></div>
+        <div class="slides">${slides}</div>
+        ${imgs.length ? `<div class="q-imgs">${imgs.map((o) => `<img src="${fileUrl(o.path)}" data-zoom="${esc(o.path)}" title="${esc(o.name)}" />`).join('')}</div>` : ''}
+      </div>`;
+    }).join('');
+}
+$('#queue').addEventListener('input', (e) => {
+  const t = e.target; if (!t.dataset.item) return;
+  plan.items[+t.dataset.item].slides[+t.dataset.slide] = t.value; savePlanState();
+});
+$('#queue').addEventListener('click', (e) => {
+  if (e.target.id === 'sendNext') { const i = plan.items.findIndex((x) => x.status !== 'sent'); if (i >= 0) sendItem(i); }
+  const b = e.target.closest('[data-send-item]'); if (b) sendItem(+b.dataset.sendItem);
+});
+
+function itemText(it) {
+  const head = `${TYPE_LABEL[it.type]} ${it.n}${it.title ? `: ${it.title}` : ''}, ${SIZE[it.type]}.`;
+  if (it.type === 'carousel') {
+    return `${head}\nMake ${it.slides.length} SEPARATE images, one per slide, in order. Same layout system on every slide.\n\n` +
+      it.slides.map((t, j) => `Slide ${j + 1} of ${it.slides.length}, text exactly:\n${t}`).join('\n\n');
+  }
+  return `${head}\nOne image. Text exactly:\n${it.slides[0]}`;
+}
+async function sendItem(i) {
+  const it = plan.items[i];
+  const pr = project.presets.find((p) => p.id === $('#bulkPreset').value) || project.presets[0];
+  const prevPreset = job.presetId; job.presetId = pr?.id;
+  const vars = { ...baseVars(), item: itemText(it) };
+  job.presetId = prevPreset;
+  const first = !plan.started;
+  const msg = fill(project.prompts[first ? 'bulk-start' : 'bulk-item'], vars);
+  bulkNaming = { prefix: itemPrefix(it), slot: it.type === 'carousel' ? 'slide' : 'v' };
+  await api.setNaming(bulkNaming);
+  useChat('bulk');
+  await ensureCodex(true);
+  if (modelApplied !== bulkModel) await applyModel(false);
+  const ok = await sendToChatGPT(msg, first ? (await api.listImages('benchmarks')).slice(0, 3).map((b) => b.path) : [], { chat: 'bulk' });
+  if (ok) { it.status = 'sent'; plan.started = true; savePlanState(); renderQueue(); toast(`${TYPE_LABEL[it.type]} ${it.n} sent. When it's done, click Get images.`); }
+}
+
+// Plan sources
+$$('#bulkSrcTabs button').forEach((b) => b.onclick = () => {
+  $$('#bulkSrcTabs button').forEach((x) => x.classList.toggle('active', x === b));
+  $('#src-have').classList.toggle('hidden', b.dataset.src !== 'have');
+  $('#src-plan').classList.toggle('hidden', b.dataset.src !== 'plan');
+});
+$('#usePaste').onclick = async () => {
+  const text = $('#planPaste').value.trim();
+  if (!text) return toast('Paste the content first.');
+  const name = (text.match(/^#\s+(.+)/m)?.[1] || `plan-${new Date().toISOString().slice(0, 10)}`).replace(/\.md$/i, '');
+  const p = await api.bulkSave(name, text);
+  $('#planPaste').value = '';
+  loadPlan(p);
+};
+$('#askPlan').onclick = async () => {
+  const brief = $('#planBrief').value.trim();
+  if (!brief) return toast('Write a short brief first.');
+  const n = (id) => Math.max(0, +$(id).value || 0);
+  const counts = [n('#nCar') && `${n('#nCar')} carousels of ${n('#nSlides')} slides each`, n('#nPost') && `${n('#nPost')} single posts`, n('#nStory') && `${n('#nStory')} stories`].filter(Boolean).join(', ');
+  if (!counts) return toast('Ask for at least one carousel, post or story.');
+  const file_name = `${slug(project.name)}-plan-${new Date().toISOString().slice(0, 10)}`;
+  const msg = fill(project.prompts['bulk-plan'], { ...baseVars(), brief, counts, file_name, tone: project.brand?.tone || '' });
+  useChat('bulk');
+  await ensureCodex(true);
+  if (modelApplied !== bulkModel) await applyModel(false);
+  const ok = await sendToChatGPT(msg, [], { chat: 'bulk' });
+  if (ok) toast('Asked for the plan. Click the .md file in ChatGPT when it appears and it loads here.');
+};
+api.onPlanDownloaded((p) => { toast('Plan downloaded.'); loadPlan(p); });
+api.onOutputsChanged(() => { if (plan) renderQueue(); });
+wireDrop($('#planDrop'), async (files) => { const added = await api.bulkAdd(files); if (added[0]) loadPlan(added[0]); else toast('Use a .md, .csv or .txt file.'); }, { accept: '.md,.markdown,.csv,.tsv,.txt' });
+
+function renderBulkPresets() {
+  $('#bulkPreset').innerHTML = project.presets.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+}
+
 // ---------- boot ----------
 (async () => {
   try {
     project = await api.loadDefaultProject();
     renderProject();
+    renderBulkPresets();
     goStep(1);
     setLib('benchmarks');
     const loggedIn = await api.authStatus();
     setLoggedIn(loggedIn);
     if (!loggedIn) { setGpt(true); toast('Log in to ChatGPT once. It hides itself after.'); }
+    renderQueue();
+    const last = localStorage.getItem('lastPlan');
+    if (last && (await api.bulkRead(last)) != null) { await loadPlan(last); showPage('create'); }
   } catch (err) { toast(err.message); }
 })();
