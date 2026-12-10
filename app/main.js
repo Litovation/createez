@@ -464,13 +464,25 @@ function safeEntry(name) { const n = name.replace(/\\/g, '/'); return !(n.starts
 ipcMain.handle('pack:import', async () => {
   const res = await dialog.showOpenDialog(mainWindow, { title: 'Import a brand pack (.zip)', filters: [{ name: 'Brand pack', extensions: ['zip'] }], properties: ['openFile'] });
   if (res.canceled || !res.filePaths[0]) return null;
-  const zip = new AdmZip(res.filePaths[0]);
-  const entries = zip.getEntries().filter((e) => !e.isDirectory && !/(^|\/)(__MACOSX|\.DS_Store)/.test(e.entryName));
+  const file = path.basename(res.filePaths[0]);
+  const listOf = (z) => z.getEntries().filter((e) => !e.isDirectory && !/(^|\/)(__MACOSX|\.DS_Store)/.test(e.entryName));
+  const manifestsOf = (list) => list.filter((e) => /(^|\/)project\.json$/i.test(e.entryName)).sort((a, b) => a.entryName.split('/').length - b.entryName.split('/').length);
+  let entries = listOf(new AdmZip(res.filePaths[0]));
+  let manifests = manifestsOf(entries);
+  // A pack zip wrapped inside another zip (e.g. zipped again after download): open the inner one.
+  if (!manifests.length) {
+    for (const inner of entries.filter((e) => /\.zip$/i.test(e.entryName))) {
+      try { const list = listOf(new AdmZip(inner.getData())); const m = manifestsOf(list); if (m.length) { entries = list; manifests = m; break; } } catch {}
+    }
+  }
   if (entries.some((e) => !safeEntry(e.entryName))) throw new Error('This zip has unsafe file paths. Not imported.');
+  if (!manifests.length) {
+    if (entries.some((e) => /(^|\/)SKILL\.md$/i.test(e.entryName))) throw new Error(`${file} is a skill, not a brand pack. Use "Add style / skill" instead.`);
+    if (entries.some((e) => /(^|\/)style\.md$|(^|\/)character\.md$/i.test(e.entryName))) throw new Error(`${file} is a style or character. Use "Add style / skill" instead.`);
+    throw new Error(`${file} is not a CREATEEZ brand pack (no project.json inside). Pick the brand pack zip (e.g. Yuptel-brand-pack.zip), or build one from the template.`);
+  }
   // The pack root is the folder holding the shallowest project.json.
-  const manifests = entries.filter((e) => /(^|\/)project\.json$/.test(e.entryName)).sort((a, b) => a.entryName.split('/').length - b.entryName.split('/').length);
-  if (!manifests.length) throw new Error('No project.json in this zip. Use the brand pack template.');
-  const root = manifests[0].entryName.replace(/project\.json$/, '');
+  const root = manifests[0].entryName.replace(/project\.json$/i, '');
   let meta = {}; try { meta = JSON.parse(manifests[0].getData().toString('utf8')); } catch { throw new Error('project.json in the zip is not valid JSON.'); }
   const name = String(meta.name || path.basename(root.replace(/\/$/, '')) || 'Brand').replace(/\.createez$/i, '').replace(/[^\w\- ]+/g, '').trim() || 'Brand';
   let target = path.join(packsHome(), `${name}.createez`);

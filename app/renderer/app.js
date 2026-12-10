@@ -715,6 +715,7 @@ $('#textMode').addEventListener('click', (e) => { const b = e.target.closest('bu
 function syncTextMode() { const m = textModeFor(preset()); $$('#textMode button').forEach((x) => x.classList.toggle('active', x.dataset.t === m)); }
 function benchmarkLine() {
   if (job.type === 'image') return 'The attached reference image is the benchmark. Create something clearly better than it.';
+  if (ownRefs()) return 'My references lead the layout and look (no benchmark images this time). Finish it at top agency quality, better than the references.';
   if (preset()?.experiment && benchImages.length) return 'The benchmark images are the bar to beat: the result must look like none of them and be more professional than all of them.';
   if (benchImages.length) return 'The attached benchmark image(s) set the quality bar.';
   return 'No benchmark images attached: aim for top-tier Pinterest / Behance quality for this style.';
@@ -745,7 +746,7 @@ function baseVars() {
       : 'Text is exact and verbatim: render each quoted line once, in order, spelled exactly as written. No other words, no labels like "HEADLINE" or "CTA", no duplicate text, no watermark.',
     character_block: (() => { const c = activeCharacter(); return c ? `CHARACTER: ${c.name} (the CHARACTER MASTER image is the identity lock)\n${c.spec || ''}\nKeep the identity exactly. Do not redesign the character.`.trim() : ''; })(),
     research_rules: project.research?.trim() ? `\nRESEARCH RULES (follow these when searching and scoring):\n${project.research.trim()}\n` : '',
-    refs_line: (job.benchSent ? `- Layout ideas: use the references you picked (they passed ${$('#passMark').value}% against the benchmark).\n` : '') + `- Quality bar: ${benchmarkLine()}`,
+    refs_line: (job.benchSent && !preset()?.experiment ? `- Layout: use the Pinterest references you picked earlier in this chat (they passed ${$('#passMark').value}%). They are the layout source.\n` : '') + `- Quality bar: ${benchmarkLine()}`,
     text_details: textModeFor(p) === 'free'
       ? '- Keep the planned copy area clean, calm and big enough for the lines above.'
       : '- Clear hierarchy: headline, then subline, then details, then CTA. Text 100% readable at phone size.',
@@ -802,6 +803,9 @@ function logoFiles() {
   if (!(job.useLogo ?? l.attach)) return [];
   return [[l.light, 'official logo for light backgrounds'], [l.dark, 'official logo for dark backgrounds']].filter(([f]) => f && RASTER.test(f));
 }
+// The user's own references (attached images, or Pinterest picks earlier in the chat) lead the layout.
+// Then the zip's benchmark images are NOT attached, so ChatGPT isn't torn between two sets of images.
+const ownRefs = () => !preset()?.experiment && (attach.size > 0 || job.benchSent);
 function designFiles({ bulk = false, refsOnly = false } = {}) {
   const list = [];
   const add = (path, role) => { if (path && !list.some((x) => x.path === path)) list.push({ path, role }); };
@@ -809,7 +813,7 @@ function designFiles({ bulk = false, refsOnly = false } = {}) {
   const ch = refsOnly ? null : activeCharacter();
   if (ch) add(ch.master, `CHARACTER MASTER for ${ch.name}: keep the identity exactly (face, silhouette, outfit, colours, proportions). Do not redesign the character.`);
   if (!bulk && job.type === 'image' && job.imagePath) add(job.imagePath, 'the reference design: make a clearly better design with the same purpose. Do not copy it.');
-  else for (const b of styleBench(p)) add(b, p?.experiment ? `BENCHMARK, ${p.role}` : p?.role ? `STYLE benchmark for ${p.name}: ${p.role}` : 'benchmark: the quality bar for layout and finish. Match or beat it; do not copy its content, text or numbers.');
+  else if (bulk || refsOnly || !ownRefs()) for (const b of styleBench(p)) add(b, p?.experiment ? `BENCHMARK, ${p.role}` : p?.role ? `STYLE benchmark for ${p.name}: ${p.role}` : 'benchmark: the quality bar for layout and finish. Match or beat it; do not copy its content, text or numbers.');
   // No text = no logo either.
   if (!refsOnly && textModeFor(p) !== 'free') for (const [f, what] of logoFiles()) add(f, `${what}: reproduce exactly as given, do not redraw, recolour or distort. Use the one that suits the background, small, per the brand rules.`);
   if (!bulk && !refsOnly) for (const a of attach) add(a, 'my sketch / reference: follow its layout and composition, not its rough look.');
@@ -833,12 +837,22 @@ function textBlock(copy, mode) {
 }
 function generateMessage() {
   const vars = baseVars();
-  vars.image_roles = rolesText(designFiles());
+  const files = designFiles();
+  vars.image_roles = rolesText(files) + (files.length > 1
+    ? '\n- If images disagree: the character master decides the character; my references decide layout and composition; the brand kit decides colours and type. Never copy text or numbers from any image.'
+    : '');
   vars.attachments_line = '';
   return fill(project.prompts.generate, vars);
 }
 $('#previewPrompt').onclick = () => { const t = $('#genPrompt'); t.value = generateMessage(); t.classList.toggle('hidden'); };
+// Exact copy with no copy would send an empty spec: stop and say what to do.
+function copyMissing() {
+  if (textModeFor(preset()) !== 'exact' || String(job.copy || '').trim()) return false;
+  toast('Exact copy is on, but there is no copy. Add it in step 2, or switch to "No text".');
+  return true;
+}
 $('#generate').onclick = async () => {
+  if (copyMissing()) return;
   const text = $('#genPrompt').classList.contains('hidden') ? generateMessage() : $('#genPrompt').value;
   const ok = await sendToChatGPT(text, designFiles().map((x) => x.path));
   if (ok) { job.startedAt = job.startedAt || Date.now(); goStep(5); }
@@ -868,6 +882,7 @@ function renderJob() {
     ['Pass mark', `${$('#passMark').value}%`],
     ['Variations', job.variations],
     ['Text', textModeFor(preset()) === 'free' ? 'No text, no logo (space left)' : 'Exact copy'],
+    ['Layout from', job.type === 'image' ? 'Your reference image' : ownRefs() ? 'Your references (benchmarks not sent)' : preset()?.experiment ? 'New idea (benchmarks = bar only)' : 'Style benchmarks'],
     ['Character', activeCharacter()?.name || ''],
     ['Attached', attach.size ? `${attach.size} image(s)` : ''],
   ].filter(([, v]) => v);
