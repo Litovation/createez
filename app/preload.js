@@ -3,6 +3,11 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 contextBridge.exposeInMainWorld('createez', {
   loadDefaultProject: () => ipcRenderer.invoke('project:loadDefault'),
   openProject: () => ipcRenderer.invoke('project:open'),
+  importPack: () => ipcRenderer.invoke('pack:import'),
+  exportPack: (o) => ipcRenderer.invoke('pack:export', o),
+  packTemplate: () => ipcRenderer.invoke('pack:template'),
+  saveSettings: (patch) => ipcRenderer.invoke('project:saveSettings', patch),
+  saveResearch: (text) => ipcRenderer.invoke('research:save', text),
   authStatus: () => ipcRenderer.invoke('auth:status'),
   listImages: (sub) => ipcRenderer.invoke('images:list', sub),
   addImages: (sub, files) => ipcRenderer.invoke('images:add', sub, files.map((f) => webUtils.getPathForFile(f))),

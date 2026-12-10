@@ -1,0 +1,5 @@
+- Where to search: Pinterest (my logged-in account). Boards / accounts to start from: <…>.
+- Good search terms: <…>.
+- Look for: <layout, type, colour, finish we like>.
+- Avoid: <competitors, clichés, stock looks, styles we never use>.
+- Score higher when: <it fits our palette and benchmark>.

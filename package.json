@@ -22,10 +22,18 @@
       {
         "from": "projects",
         "to": "projects"
+      },
+      {
+        "from": "brand-pack-template",
+        "to": "brand-pack-template"
       }
     ],
     "win": {
-      "target": "zip"
+      "target": "zip",
+      "icon": "build/icon.ico"
     }
+  },
+  "dependencies": {
+    "adm-zip": "^0.5.18"
   }
 }

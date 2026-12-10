@@ -80,7 +80,7 @@ async function ensureWorkMode() {
 }
 wvMain.addEventListener('did-navigate', () => { workDone = false; });
 
-let loggedIn = false;
+let loggedIn = null;   // null = not known yet
 // Getting started: four things to do once, ticked off live. Hidden when all done.
 async function renderSetup() {
   if (!project) return;
@@ -109,10 +109,31 @@ function setLoggedIn(on) {
   $('#gptStatus').classList.toggle('on', on);
   $('#gptStatus span').textContent = on ? 'ChatGPT connected' : 'Log in to ChatGPT';
 }
-api.onAuthChanged((on) => {
+// Login state comes from ChatGPT's own session check; if that can't tell, from the page (profile button vs "Log in").
+function pgLoggedIn() {
+  if (document.querySelector('[data-testid="accounts-profile-button"], [data-testid="profile-button"]')) return true;
+  const els = [...document.querySelectorAll('button, a')].filter((b) => b.offsetParent);
+  if (els.some((b) => /^(log in|sign up)/i.test((b.innerText || '').trim()))) return false;
+  return null;
+}
+function applyAuth(on) {
+  const was = loggedIn;
+  if (on === was) return;
   setLoggedIn(on);
-  if (on && gptOpen()) { toast('Logged in. ChatGPT is tucked away on the right.'); setTimeout(() => setGpt(false), 1500); }
-});
+  if (on && was === false && gptOpen()) { toast('Logged in. ChatGPT is tucked away on the right.'); setTimeout(() => setGpt(false), 1500); }
+  if (!on && was === true) toast('You are logged out of ChatGPT. Click "Log in to ChatGPT" at the top to log in again.');
+}
+let authTimer = null;
+async function checkAuthNow() {
+  let st = null;
+  try { st = await api.authStatus(); } catch {}
+  if (st === null || st === undefined) { try { st = await wvMain.executeJavaScript(`(${pgLoggedIn.toString()})()`); } catch {} }
+  if (st === true || st === false) applyAuth(st);
+  return st;
+}
+api.onAuthChanged((on) => applyAuth(on));
+wvMain.addEventListener('did-stop-loading', () => { clearTimeout(authTimer); authTimer = setTimeout(checkAuthNow, 1500); });
+$('#gptStatus').addEventListener('click', () => { if (!loggedIn) { useChat('main'); setGpt(true); } });
 
 // Runs INSIDE the ChatGPT page: puts text in the message box, attaches images with a normal paste,
 // and (when the user's click asked for it) presses send once uploads are done.
@@ -349,6 +370,8 @@ function renderProject() {
   $('#passVal').textContent = `${$('#passMark').value}%`;
   renderPresets();
   renderBrand();
+  renderPack();
+  if (typeof renderBulkPresets === 'function' && $('#bulkPreset')) renderBulkPresets();
   refreshImages();
   renderJob();
 }
@@ -360,8 +383,41 @@ function renderPresets() {
 }
 $('#presets').addEventListener('click', (e) => {
   const b = e.target.closest('.preset'); if (!b) return;
-  job.presetId = b.dataset.id; renderPresets(); renderJob();
+  job.presetId = b.dataset.id; job.useChar = null; renderPresets(); renderBench(); renderJob();
 });
+
+// ---------- brand pack: import / export / template, and what the pack holds ----------
+function switchProject(p) {
+  project = p; job = freshJob(); job.presetId = p.presets[0]?.id || null; attach.clear(); plan = null;
+  renderProject(); renderQueue(); goStep(1); toast(`Opened ${p.name}`);
+}
+function renderPack() {
+  const l = project.logo || {};
+  const show = l.showDark || l.dark || l.showLight || l.light;   // the dashboard is dark: prefer the on-dark logo
+  $('#projectLogo').classList.toggle('hidden', !show);
+  if (show) $('#projectLogo').src = fileUrl(show);
+  $('#packLogo').innerHTML = show ? `<img src="${fileUrl(show)}" />` : '<span class="muted">No logo yet: add logo/ to the pack</span>';
+  const st = project.presets.filter((x) => x.benchmarks?.length).length;
+  $('#packStats').textContent = [
+    `${project.presets.length} style${project.presets.length === 1 ? '' : 's'}${st ? ` (${st} with own benchmarks)` : ''}`,
+    `${(project.characters || []).length} character${(project.characters || []).length === 1 ? '' : 's'}`,
+    `${(project.brandDocs || []).filter((d) => d.isText).length} rule file(s)`,
+    project.research?.trim() ? 'Pinterest rules set' : 'no Pinterest rules',
+    l.light || l.dark ? 'logo ✓' : 'no logo',
+  ].join(' · ');
+  $('#packStyles').innerHTML = [
+    ...(project.characters || []).map((c) => `<div class="pack-item"><img src="${fileUrl(c.master)}" /><span><b>${esc(c.name)}</b><small>Character master</small></span></div>`),
+    ...project.presets.map((x) => `<div class="pack-item">${x.benchmarks?.[0] ? `<img src="${fileUrl(x.benchmarks[0])}" />` : '<i></i>'}<span><b>${esc(x.name)}</b><small>${esc(x.description || 'Style')}${x.character ? ' · with character' : ''}${x.text === 'free' ? ' · no text' : ''}</small></span></div>`),
+  ].join('');
+  $('#researchText').value = project.research || '';
+}
+$('#importPack').onclick = async () => {
+  try { const p = await api.importPack(); if (p) { switchProject(p); showPage('brand'); toast(`Brand pack imported: ${p.name}`); } }
+  catch (err) { toast(String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')); }
+};
+$('#exportPack').onclick = async () => { const f = await api.exportPack({ includeOutputs: false }); if (f) toast('Brand pack exported (without outputs).'); };
+$('#packTemplate').onclick = async () => { const f = await api.packTemplate(); if (f) toast('Template saved. Fill it in, zip it, then Import.'); };
+$('#saveResearch').onclick = async () => { project.research = $('#researchText').value; await api.saveResearch(project.research); renderPack(); toast('Pinterest rules saved.'); };
 
 // ---------- brand kit (editable) ----------
 function renderBrand() {
@@ -441,7 +497,7 @@ $('#deleteDoc').onclick = async () => {
 };
 
 $('#openProject').onclick = async () => {
-  try { const p = await api.openProject(); if (p) { project = p; job = freshJob(); attach.clear(); renderProject(); goStep(1); toast(`Opened ${p.name}`); } }
+  try { const p = await api.openProject(); if (p) switchProject(p); }
   catch (err) { toast(err.message); }
 };
 
@@ -461,7 +517,7 @@ function goStep(n) {
     if (!fromTopic && job.copy) $('#approvedCopy').value = job.copy;
   }
   if (n === 3) renderBench();
-  if (n === 4) renderAttach();
+  if (n === 4) { renderAttach(); syncTextMode(); }
   if (n === 5) refreshImages();
   renderJob();
   $('.step-area').scrollIntoView({ block: 'start' });
@@ -544,15 +600,30 @@ $('#format').onchange = () => { job.format = $('#format').value; renderJob(); };
 
 let benchImages = [];
 async function renderBench() {
-  benchImages = job.type === 'image' && job.imagePath ? [{ path: job.imagePath }] : (await api.listImages('benchmarks')).slice(0, 8);
-  $('#benchNote').textContent = job.type === 'image' ? 'your reference image: we beat it' : `${benchImages.length} mockup(s) from Library › Benchmarks`;
+  generalBench = (await api.listImages('benchmarks')).map((i) => i.path);
+  const p = preset();
+  benchImages = job.type === 'image' && job.imagePath ? [{ path: job.imagePath }] : styleBench(p).map((path) => ({ path }));
+  $('#benchNote').textContent = job.type === 'image' ? 'your reference image: we beat it'
+    : p?.benchmarks?.length ? `${benchImages.length} from the ${p.name} style` : `${benchImages.length} from Library › Benchmarks`;
+  const chars = project.characters || [];
+  $('#charOpt').classList.toggle('hidden', !chars.length);
+  const ch = chars.length ? (chars.find((c) => c.id === p?.character) || chars[0]) : null;
+  $('#charName').textContent = ch ? ch.name : '';
+  $('#useChar').checked = !!activeCharacter();
+  $('#logoOpt').classList.toggle('hidden', !logoAvailable());
+  $('#useLogo').checked = !!(job.useLogo ?? project.logo?.attach);
   $('#benchThumbs').innerHTML = benchImages.length
     ? benchImages.map((i) => `<div class="t"><img src="${fileUrl(i.path)}" /></div>`).join('')
     : '<p class="empty">No benchmark mockups yet. Add your best references in Library › Benchmarks.</p>';
 }
+const logoAvailable = () => [project?.logo?.light, project?.logo?.dark].some((f) => f && RASTER.test(f));
+$('#useChar').onchange = (e) => { job.useChar = e.target.checked; renderJob(); };
+$('#useLogo').onchange = (e) => { job.useLogo = e.target.checked; api.saveSettings({ logo: { attach: e.target.checked } }); project.logo.attach = e.target.checked; };
+$('#textMode').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; job.textMode = b.dataset.t; syncTextMode(); renderJob(); });
+function syncTextMode() { const m = textModeFor(preset()); $$('#textMode button').forEach((x) => x.classList.toggle('active', x.dataset.t === m)); }
 function benchmarkLine() {
   if (job.type === 'image') return 'The attached reference image is the benchmark. Create something clearly better than it.';
-  if (benchImages.length) return `The ${benchImages.length} attached benchmark mockup(s) set the quality bar.`;
+  if (benchImages.length) return 'The attached benchmark image(s) set the quality bar.';
   return 'No benchmark images attached: aim for top-tier Pinterest / Behance quality for this style.';
 }
 // Copy as quoted lines, one per line, so the image model renders each exactly once (see the prompting playbook).
@@ -575,6 +646,13 @@ function baseVars() {
     project: project.name,
     copy: job.copy || '(No copy given: keep text minimal and invent no details.)',
     text_spec: textSpec(job.copy),
+    text_block: textBlock(job.copy, textModeFor(p)),
+    text_rule: textModeFor(p) === 'free'
+      ? 'No text in the artwork: render no letters, words, numbers or logos; leave clean space for the quoted lines, which are added later in layout.'
+      : 'Text is exact and verbatim: render each quoted line once, in order, spelled exactly as written. No other words, no labels like "HEADLINE" or "CTA", no duplicate text, no watermark.',
+    character_block: (() => { const c = activeCharacter(); return c ? `CHARACTER: ${c.name} (the CHARACTER MASTER image is the identity lock)\n${c.spec || ''}\nKeep the identity exactly. Do not redesign the character.`.trim() : ''; })(),
+    research_rules: project.research?.trim() ? `\nRESEARCH RULES (follow these when searching and scoring):\n${project.research.trim()}\n` : '',
+    refs_line: (job.benchSent ? `- Layout ideas: use the references you picked (they passed ${$('#passMark').value}% against the benchmark).\n` : '') + `- Quality bar: ${benchmarkLine()}`,
     format: $('#format').value,
     preset_name: p ? p.name : 'No style',
     preset_rules: p ? p.body : '-',
@@ -587,7 +665,7 @@ function baseVars() {
 }
 $('#findRefs').onclick = async () => {
   await renderBench();
-  const ok = await sendToChatGPT(fill(project.prompts.refs, baseVars()), benchImages.map((i) => i.path));
+  const ok = await sendToChatGPT(fill(project.prompts.refs, baseVars()), designFiles({ refsOnly: true }).map((x) => x.path));
   if (ok) job.benchSent = true;
 };
 $('#refsOk').onclick = () => goStep(4);
@@ -609,34 +687,62 @@ function renderAttach() {
 }
 $('#attachThumbs').addEventListener('click', (e) => { const x = e.target.closest('.x'); if (x) { attach.delete(x.dataset.p); renderAttach(); refreshImages(); } });
 
-// Which images go with the Generate message, in order, and what each one is for.
-function generateFiles() {
-  const bench = job.benchSent ? [] : (job.type === 'image' && job.imagePath ? [job.imagePath] : benchImages.map((i) => i.path));
-  return { bench, extra: [...attach].filter((p) => !bench.includes(p)) };
+// ---- Which images go with a message, in order, and what each one is for (playbook: name every image's role) ----
+let generalBench = [];   // Library › Benchmarks (used when a style has no benchmarks of its own)
+const RASTER = /\.(png|jpe?g|webp)$/i;
+function activeCharacter() {
+  const chars = project?.characters || [];
+  if (!chars.length) return null;
+  const p = preset();
+  const wanted = p?.character && !/^(none|no|false)$/i.test(p.character);
+  const on = job.useChar ?? !!wanted;
+  if (!on) return null;
+  return chars.find((c) => c.id === p?.character || c.name.toLowerCase() === String(p?.character || '').toLowerCase()) || chars[0];
 }
-function imageRoles(bench, extra, sentBefore) {
-  const roles = [];
-  let n = 1;
-  const range = (k) => (k === 1 ? `Image ${n}` : `Images ${n}-${n + k - 1}`);
-  if (bench.length) {
-    roles.push(`- ${range(bench.length)} = ${job.type === 'image' ? 'the reference design: make a clearly better design with the same purpose. Do not copy it.' : 'benchmark: the quality bar for layout and finish. Match or beat it; do not copy its content.'}`);
-    n += bench.length;
-  } else if (sentBefore) roles.push('- The benchmark I sent earlier in this chat is still the quality bar.');
-  if (extra.length) roles.push(`- ${range(extra.length)} = my sketch / reference: follow its layout and composition, not its rough look.`);
-  return roles.join('\n') || '- No images attached.';
+const styleBench = (p) => (p?.benchmarks?.length ? p.benchmarks.slice(0, 2) : generalBench.slice(0, 3));
+function logoFiles() {
+  const l = project?.logo || {};
+  if (!(job.useLogo ?? l.attach)) return [];
+  return [[l.light, 'official logo for light backgrounds'], [l.dark, 'official logo for dark backgrounds']].filter(([f]) => f && RASTER.test(f));
+}
+function designFiles({ bulk = false, refsOnly = false } = {}) {
+  const list = [];
+  const add = (path, role) => { if (path && !list.some((x) => x.path === path)) list.push({ path, role }); };
+  const p = preset();
+  const ch = refsOnly ? null : activeCharacter();
+  if (ch) add(ch.master, `CHARACTER MASTER for ${ch.name}: keep the identity exactly (face, silhouette, outfit, colours, proportions). Do not redesign the character.`);
+  if (!bulk && job.type === 'image' && job.imagePath) add(job.imagePath, 'the reference design: make a clearly better design with the same purpose. Do not copy it.');
+  else for (const b of styleBench(p)) add(b, p?.role ? `STYLE benchmark for ${p.name}: ${p.role}` : 'benchmark: the quality bar for layout and finish. Match or beat it; do not copy its content, text or numbers.');
+  if (!refsOnly) for (const [f, what] of logoFiles()) add(f, `${what}: reproduce exactly as given, do not redraw, recolour or distort. Use the one that suits the background, small, per the brand rules.`);
+  if (!bulk && !refsOnly) for (const a of attach) add(a, 'my sketch / reference: follow its layout and composition, not its rough look.');
+  return list;
+}
+function rolesText(list) {
+  if (!list.length) return '- No images attached.';
+  const out = []; let i = 0;
+  while (i < list.length) {
+    let j = i; while (j + 1 < list.length && list[j + 1].role === list[i].role) j++;
+    out.push(`- ${i === j ? `Image ${i + 1}` : `Images ${i + 1}-${j + 1}`} = ${list[i].role}`);
+    i = j + 1;
+  }
+  return out.join('\n');
+}
+// Text mode: exact copy rendered in the image, or no text (space left for the copy, added later in layout).
+const textModeFor = (p) => job.textMode || p?.text || project?.defaults?.text || 'exact';
+function textBlock(copy, mode) {
+  if (mode === 'free') return `TEXT: none. Render no letters, words, numbers or logos in the artwork. Leave clean, calm space for this copy, which is added later in layout:\n${textSpec(copy)}`;
+  return `TEXT (exact, verbatim; render each line once, in this order, spelled exactly as written)\n${textSpec(copy)}\nNo other words. Never print labels like "HEADLINE" or "CTA". No duplicate text, no watermark, no invented dates, prices or facts.`;
 }
 function generateMessage() {
-  const { bench, extra } = generateFiles();
   const vars = baseVars();
-  vars.image_roles = imageRoles(bench, extra, job.benchSent);
+  vars.image_roles = rolesText(designFiles());
   vars.attachments_line = '';
   return fill(project.prompts.generate, vars);
 }
 $('#previewPrompt').onclick = () => { const t = $('#genPrompt'); t.value = generateMessage(); t.classList.toggle('hidden'); };
 $('#generate').onclick = async () => {
   const text = $('#genPrompt').classList.contains('hidden') ? generateMessage() : $('#genPrompt').value;
-  const { bench, extra } = generateFiles();
-  const ok = await sendToChatGPT(text, [...bench, ...extra]);
+  const ok = await sendToChatGPT(text, designFiles().map((x) => x.path));
   if (ok) { job.startedAt = job.startedAt || Date.now(); goStep(5); }
 };
 
@@ -663,6 +769,8 @@ function renderJob() {
     ['Format', $('#format').value.split(' (')[0]],
     ['Pass mark', `${$('#passMark').value}%`],
     ['Variations', job.variations],
+    ['Text', textModeFor(preset()) === 'free' ? 'No text (space left)' : 'Exact copy'],
+    ['Character', activeCharacter()?.name || ''],
     ['Attached', attach.size ? `${attach.size} image(s)` : ''],
   ].filter(([, v]) => v);
   $('#jobSummary').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('');
@@ -1124,20 +1232,22 @@ $('#queue').addEventListener('click', (e) => {
   const b = e.target.closest('[data-send-item]'); if (b) sendItem(+b.dataset.sendItem);
 });
 
-function itemText(it) {
+function itemText(it, mode = 'exact') {
+  const tb = (t) => (mode === 'free' ? `NO TEXT in the artwork; leave clean space for:\n${textSpec(t)}` : `TEXT (exact, render once each):\n${textSpec(t)}`);
   const head = `${TYPE_LABEL[it.type]} ${it.n}${it.title ? `: ${it.title}` : ''}, ${SIZE[it.type]}.`;
   if (it.type === 'carousel') {
     return `${head}\nMake ${it.slides.length} SEPARATE images, one per slide, in order. Same layout system on every slide.\n\n` +
-      it.slides.map((t, j) => `SLIDE ${j + 1} of ${it.slides.length}, TEXT (exact, render once each):\n${textSpec(t)}`).join('\n\n');
+      it.slides.map((t, j) => `SLIDE ${j + 1} of ${it.slides.length}, ${tb(t)}`).join('\n\n');
   }
-  return `${head}\nOne image. TEXT (exact, render once each):\n${textSpec(it.slides[0])}`;
+  return `${head}\nOne image. ${tb(it.slides[0])}`;
 }
 async function sendItem(i) {
   const it = plan.items[i];
   const pr = project.presets.find((p) => p.id === $('#bulkPreset').value) || project.presets[0];
   const prevPreset = job.presetId; job.presetId = pr?.id;
-  const firstBench = !plan.started ? (await api.listImages('benchmarks')).slice(0, 3).map((b) => b.path) : [];
-  const vars = { ...baseVars(), item: itemText(it), image_roles: firstBench.length ? `- Images 1-${firstBench.length} = benchmark: the quality bar for layout and finish. Match or beat it; do not copy its content.` : '- No benchmark attached: aim for top-tier agency quality for this style.' };
+  generalBench = (await api.listImages('benchmarks')).map((i) => i.path);
+  const firstFiles = !plan.started ? designFiles({ bulk: true }) : [];
+  const vars = { ...baseVars(), item: itemText(it, textModeFor(pr)), image_roles: rolesText(firstFiles) };
   job.presetId = prevPreset;
   const first = !plan.started;
   const msg = fill(project.prompts[first ? 'bulk-start' : 'bulk-item'], vars);
@@ -1146,7 +1256,7 @@ async function sendItem(i) {
   useChat('bulk');
   await ensureCodex(true);
   if (modelApplied !== bulkModel) await applyModel(false);
-  const ok = await sendToChatGPT(msg, firstBench, { chat: 'bulk' });
+  const ok = await sendToChatGPT(msg, firstFiles.map((x) => x.path), { chat: 'bulk' });
   if (ok) { it.status = 'sent'; plan.started = true; savePlanState(); renderQueue(); toast(`${TYPE_LABEL[it.type]} ${it.n} sent. When it's done, click Get images.`); }
 }
 
@@ -1194,9 +1304,8 @@ function renderBulkPresets() {
     renderBulkPresets();
     goStep(1);
     setLib('benchmarks');
-    const loggedIn = await api.authStatus();
-    setLoggedIn(loggedIn);
-    if (!loggedIn) { setGpt(true); toast('Log in to ChatGPT once. It hides itself after.'); }
+    const st = await checkAuthNow();
+    if (st === false) { setGpt(true); toast('Log in to ChatGPT once. It hides itself after.'); }
     renderQueue();
     const last = localStorage.getItem('lastPlan');
     if (last && (await api.bulkRead(last)) != null) { await loadPlan(last); showPage('create'); }

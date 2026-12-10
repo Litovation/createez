@@ -7,11 +7,13 @@ STYLE: {{preset_name}}
 IMAGE ROLES
 {{image_roles}}
 
+{{character_block}}
+
 BRAND KIT (must follow; colours are exact hex)
 {{brand}}
 
 RULES FOR EVERY DESIGN
-- Text is exact and verbatim: render each quoted line once, in order, spelled exactly as written. No other words, no labels like "HEADLINE" or "CTA", no duplicate text, no watermark.
+- {{text_rule}}
 - Clear hierarchy, safe margin at least 8% on every side, text 100% readable at phone size.
 - Neutral white balance, no yellow or sepia cast; brand colours true to hex.
 - A carousel is SEPARATE images, one per slide, in order.

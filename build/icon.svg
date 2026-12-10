@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="116" fill="#16141C"/>
+  <!-- geometric C, same weight as the Litovation wordmark -->
+  <path d="M338.9 349.9A132 132 0 1 1 338.9 162.1" fill="none" stroke="#FFFFFF" stroke-width="74" stroke-linecap="butt"/>
+  <!-- the CREATEEZ violet dot (echoes the Litovation dot) -->
+  <circle cx="372" cy="256" r="50" fill="#8B7CF6"/>
+</svg>

@@ -28,7 +28,8 @@ Download the Windows zip, extract, run `CREATEEZ.exe` (Windows may warn: More in
 5. **Get images** (drawer or Bulk page): the app reads the images in the chat, you tick the ones you want, it saves them named after
    what was sent (e.g. `december-plan_carousel-01_slide-03.png`), so they show under the right item.
 6. **Library:** Benchmarks (your quality bar), References, Sketches.
-7. **Brand kit:** edit colours, fonts, tone, do/don't and skills, then Save. Upload any file under Documents;
+7. **Brand pack** (Brand kit page): *Import brand pack (.zip)* opens a whole brand (rules, logo, characters, styles with their own benchmarks, Pinterest rules) as a project; *Export as .zip* shares yours; *Get the template* gives the empty structure. See [docs/BRAND-PACK.md](docs/BRAND-PACK.md).
+8. **Brand kit:** edit colours, fonts, tone, do/don't and skills, then Save. Upload any file under Documents;
    text files (.md, .txt) can be edited there and are added to every prompt.
 
 ## Project folder (`Documents/CREATEEZ/<name>.createez`)
@@ -44,6 +45,7 @@ Zip the folder to share a full setup with another team.
 
 ## More
 - What the product is and how it works: [docs/PRODUCT.md](docs/PRODUCT.md)
+- Brand pack format: [docs/BRAND-PACK.md](docs/BRAND-PACK.md)
 - How the messages are written: [docs/gpt-image-prompting-playbook.md](docs/gpt-image-prompting-playbook.md)
 
 ## Develop

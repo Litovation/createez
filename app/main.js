@@ -5,6 +5,7 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, session, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const AdmZip = require('adm-zip');
 
 const PARTITION = 'persist:chatgpt';
 const SUBS = ['outputs', 'references', 'benchmarks', 'sketches'];
@@ -72,7 +73,10 @@ function loadProject(dir) {
       })
     : [];
 
+  // App defaults first (so a brand pack needs no prompts/ folder), then the project's own templates override them.
   project.prompts = {};
+  const defaultPrompts = path.join(bundledProjectsDir(), 'Litovation.createez', 'prompts');
+  if (fs.existsSync(defaultPrompts)) for (const f of fs.readdirSync(defaultPrompts).filter((f) => f.endsWith('.md'))) project.prompts[path.basename(f, '.md')] = fs.readFileSync(path.join(defaultPrompts, f), 'utf8');
   const promptDir = path.join(dir, 'prompts');
   if (fs.existsSync(promptDir)) {
     for (const f of fs.readdirSync(promptDir).filter((f) => f.endsWith('.md'))) {
@@ -80,13 +84,69 @@ function loadProject(dir) {
     }
   }
 
+  // Brand pack conventions (see docs/BRAND-PACK.md): styles/<id>/style.md with their own benchmarks,
+  // characters/<id>/ with an identity master, logo/, research.md. All optional; found by folder, no config needed.
+  const rel = (p) => (p ? path.resolve(dir, p) : null);
+  const imagesIn = (d) => (fs.existsSync(d) ? fs.readdirSync(d).filter((f) => /\.(png|jpe?g|webp)$/i.test(f)).sort().map((f) => path.join(d, f)) : []);
+  const styleDir = path.join(dir, 'styles');
+  if (fs.existsSync(styleDir)) {
+    for (const id of fs.readdirSync(styleDir).sort()) {
+      const sd = path.join(styleDir, id);
+      if (!fs.statSync(sd).isDirectory()) continue;
+      const mdFile = ['style.md', `${id}.md`].map((f) => path.join(sd, f)).find((f) => fs.existsSync(f)) || fs.readdirSync(sd).filter((f) => f.endsWith('.md')).map((f) => path.join(sd, f))[0];
+      if (!mdFile) continue;
+      const { meta, body } = parseFrontmatter(fs.readFileSync(mdFile, 'utf8'));
+      project.presets.push({ id, name: meta.name || id, description: meta.description || '', skill: (meta.skill || '').replace(/^\$/, ''), body,
+        character: meta.character || '', text: meta.text || '', role: meta.role || '', format: meta.format || '',
+        benchmarks: [...imagesIn(path.join(sd, 'benchmarks')), ...imagesIn(sd)].slice(0, 3) });
+    }
+  }
+  const presetDirOk = fs.existsSync(presetDir);
+  const legacyMeta = (f) => parseFrontmatter(fs.readFileSync(path.join(presetDir, f), 'utf8')).meta;
+  if (presetDirOk) for (const f of fs.readdirSync(presetDir).filter((f) => f.endsWith('.md'))) {
+    const pr = project.presets.find((x) => x.id === path.basename(f, '.md')); const m = legacyMeta(f);
+    if (!pr) continue;
+    pr.character = m.character || ''; pr.text = m.text || ''; pr.role = m.role || ''; pr.format = m.format || '';
+    pr.benchmarks = (m.benchmark || m.benchmarks || '').split(',').map((x) => x.trim()).filter(Boolean).map(rel).filter((x) => fs.existsSync(x));
+  }
+
+  project.presets.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+  const charDir = path.join(dir, 'characters');
+  project.characters = [];
+  if (fs.existsSync(charDir)) for (const id of fs.readdirSync(charDir).sort()) {
+    const cd = path.join(charDir, id);
+    if (!fs.statSync(cd).isDirectory()) continue;
+    const imgs = imagesIn(cd);
+    const master = imgs.find((f) => /master/i.test(path.basename(f))) || imgs[0];
+    const md = fs.readdirSync(cd).find((f) => f.endsWith('.md'));
+    const spec = md ? parseFrontmatter(fs.readFileSync(path.join(cd, md), 'utf8')) : { meta: {}, body: '' };
+    if (master) project.characters.push({ id, name: spec.meta.name || id, master, spec: spec.body });
+  }
+
+  const logoDir = path.join(dir, 'logo');
+  const logos = fs.existsSync(logoDir) ? fs.readdirSync(logoDir).filter((f) => IMAGE_EXT.test(f)).sort().map((f) => path.join(logoDir, f)) : [];
+  const pick = (re) => logos.filter((f) => re.test(path.basename(f)));
+  const onDark = pick(/dark|white|reverse|negative/i), onLight = logos.filter((f) => !onDark.includes(f));
+  const pngFirst = (a) => a.find((f) => /\.png$/i.test(f)) || a[0] || null;
+  const svgFirst = (a) => a.find((f) => /\.svg$/i.test(f)) || a[0] || null;
+  project.logo = { attach: !!project.logo?.attach, light: pngFirst(onLight), dark: pngFirst(onDark), showLight: svgFirst(onLight), showDark: svgFirst(onDark) };
+
+  const research = path.join(dir, 'research.md');
+  project.research = fs.existsSync(research) ? fs.readFileSync(research, 'utf8') : '';
+
   for (const sub of SUBS) fs.mkdirSync(path.join(dir, sub), { recursive: true });
   fs.mkdirSync(path.join(dir, 'brand'), { recursive: true });
   currentProjectDir = dir;
   project.brandDocs = listBrandDocs();
   project.dir = dir;
+  saveSettings({ lastProject: dir });
   return project;
 }
+
+// ---- settings (last opened project) ----
+const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
+function loadSettings() { try { return JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); } catch { return {}; } }
+function saveSettings(patch) { try { fs.writeFileSync(settingsFile(), JSON.stringify({ ...loadSettings(), ...patch }, null, 2)); } catch {} }
 
 // ---- brand documents (guidelines, tone docs, PDFs…) in <project>/brand ----
 const TEXT_DOC = /\.(md|markdown|txt|json|csv)$/i;
@@ -137,6 +197,7 @@ function createWindow() {
     width: 1600, height: 960, minWidth: 1200, minHeight: 720,
     backgroundColor: '#07070a',
     title: 'CREATEEZ',
+    icon: path.join(__dirname, 'assets', 'icon.png'),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -148,8 +209,21 @@ function createWindow() {
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 }
 
-function isLoggedInCookie(c) {
-  return /chatgpt\.com$/.test(c.domain.replace(/^\./, '')) && /next-auth\.session-token/.test(c.name);
+// Logged in? Ask chatgpt.com's own session endpoint with the user's cookies (a cookie alone can outlive a logout).
+// Returns true / false, or null when it can't tell (then the dashboard checks the page itself).
+let authState = null;
+async function checkAuth() {
+  try {
+    const res = await session.fromPartition(PARTITION).fetch('https://chatgpt.com/api/auth/session', { headers: { accept: 'application/json' }, cache: 'no-store' });
+    if (!res.ok || !(res.headers.get('content-type') || '').includes('json')) return null;
+    const j = await res.json();
+    return !!(j && (j.user || j.accessToken));
+  } catch { return null; }
+}
+async function refreshAuth() {
+  const s = await checkAuth();
+  if (s !== null && s !== authState) { authState = s; if (mainWindow) mainWindow.webContents.send('auth-changed', s); }
+  return s;
 }
 
 function setupChatSession() {
@@ -181,8 +255,10 @@ function setupChatSession() {
   ses.setPermissionCheckHandler((_wc, permission, origin) => ALLOWED.has(permission) && CHATGPT.test(origin || ''));
 
   // Tell the dashboard when the user logs in or out, so it can tuck ChatGPT away after login.
-  ses.cookies.on('changed', (_e, cookie, _cause, removed) => {
-    if (isLoggedInCookie(cookie) && mainWindow) mainWindow.webContents.send('auth-changed', !removed);
+  let authTimer = null;
+  ses.cookies.on('changed', (_e, cookie) => {
+    if (!/chatgpt\.com$/.test(cookie.domain.replace(/^\./, ''))) return;
+    clearTimeout(authTimer); authTimer = setTimeout(refreshAuth, 1200);
   });
 }
 
@@ -196,7 +272,11 @@ app.on('web-contents-created', (_e, contents) => {
 
 // ---------- IPC ----------
 
-ipcMain.handle('project:loadDefault', () => loadProject(defaultProjectDir()));
+ipcMain.handle('project:loadDefault', () => {
+  const last = loadSettings().lastProject;
+  if (last && fs.existsSync(path.join(last, 'project.json'))) { try { return loadProject(last); } catch {} }
+  return loadProject(defaultProjectDir());
+});
 
 ipcMain.handle('project:open', async () => {
   const res = await dialog.showOpenDialog(mainWindow, { title: 'Open a .createez project folder', properties: ['openDirectory'] });
@@ -204,10 +284,7 @@ ipcMain.handle('project:open', async () => {
   return loadProject(res.filePaths[0]);
 });
 
-ipcMain.handle('auth:status', async () => {
-  const cookies = await session.fromPartition(PARTITION).cookies.get({});
-  return cookies.some(isLoggedInCookie);
-});
+ipcMain.handle('auth:status', () => refreshAuth());
 
 ipcMain.handle('images:list', (_e, sub) => listImages(sub));
 
@@ -365,3 +442,81 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+
+// ---------- brand packs: a zipped .createez project (see docs/BRAND-PACK.md) ----------
+const packsHome = () => path.join(app.getPath('documents'), 'CREATEEZ');
+function safeEntry(name) { const n = name.replace(/\\/g, '/'); return !(n.startsWith('/') || /^[a-z]:/i.test(n) || n.split('/').includes('..')); }
+
+ipcMain.handle('pack:import', async () => {
+  const res = await dialog.showOpenDialog(mainWindow, { title: 'Import a brand pack (.zip)', filters: [{ name: 'Brand pack', extensions: ['zip'] }], properties: ['openFile'] });
+  if (res.canceled || !res.filePaths[0]) return null;
+  const zip = new AdmZip(res.filePaths[0]);
+  const entries = zip.getEntries().filter((e) => !e.isDirectory && !/(^|\/)(__MACOSX|\.DS_Store)/.test(e.entryName));
+  if (entries.some((e) => !safeEntry(e.entryName))) throw new Error('This zip has unsafe file paths. Not imported.');
+  // The pack root is the folder holding the shallowest project.json.
+  const manifests = entries.filter((e) => /(^|\/)project\.json$/.test(e.entryName)).sort((a, b) => a.entryName.split('/').length - b.entryName.split('/').length);
+  if (!manifests.length) throw new Error('No project.json in this zip. Use the brand pack template.');
+  const root = manifests[0].entryName.replace(/project\.json$/, '');
+  let meta = {}; try { meta = JSON.parse(manifests[0].getData().toString('utf8')); } catch { throw new Error('project.json in the zip is not valid JSON.'); }
+  const name = String(meta.name || path.basename(root.replace(/\/$/, '')) || 'Brand').replace(/\.createez$/i, '').replace(/[^\w\- ]+/g, '').trim() || 'Brand';
+  let target = path.join(packsHome(), `${name}.createez`);
+  if (fs.existsSync(target)) {
+    const { response } = await dialog.showMessageBox(mainWindow, { type: 'question', buttons: ['Update it', 'Import as a copy', 'Cancel'], defaultId: 0, cancelId: 2,
+      message: `${name} already exists.`, detail: 'Update: files from the pack replace the same files in your project. Your outputs, sketches and anything not in the pack stay.\nCopy: a new separate project.' });
+    if (response === 2) return null;
+    if (response === 1) target = uniquePath(packsHome(), `${name}.createez`);
+  }
+  fs.mkdirSync(target, { recursive: true });
+  for (const e of entries) {
+    if (!e.entryName.startsWith(root)) continue;
+    const out = path.resolve(target, e.entryName.slice(root.length));
+    if (!out.startsWith(path.resolve(target) + path.sep)) continue;
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    fs.writeFileSync(out, e.getData());
+  }
+  return loadProject(target);
+});
+
+ipcMain.handle('pack:export', async (_e, { includeOutputs } = {}) => {
+  if (!currentProjectDir) return null;
+  const name = path.basename(currentProjectDir).replace(/\.createez$/i, '');
+  const res = await dialog.showSaveDialog(mainWindow, { title: 'Export brand pack', defaultPath: path.join(app.getPath('documents'), `${name}-brand-pack.zip`), filters: [{ name: 'Zip', extensions: ['zip'] }] });
+  if (res.canceled || !res.filePath) return null;
+  const zip = new AdmZip();
+  const skip = new Set(['.inbox', 'node_modules', ...(includeOutputs ? [] : ['outputs'])]);
+  const walk = (d, relDir) => {
+    for (const f of fs.readdirSync(d)) {
+      if (skip.has(f) && !relDir) continue;
+      const p = path.join(d, f);
+      if (fs.statSync(p).isDirectory()) walk(p, path.posix.join(relDir, f));
+      else zip.addLocalFile(p, path.posix.join(`${name}.createez`, relDir));
+    }
+  };
+  walk(currentProjectDir, '');
+  zip.writeZip(res.filePath);
+  shell.showItemInFolder(res.filePath);
+  return res.filePath;
+});
+
+ipcMain.handle('pack:template', async () => {
+  const src = app.isPackaged ? path.join(process.resourcesPath, 'brand-pack-template') : path.join(__dirname, '..', 'brand-pack-template');
+  const res = await dialog.showSaveDialog(mainWindow, { title: 'Save the brand pack template', defaultPath: path.join(app.getPath('documents'), 'CREATEEZ-brand-pack-template.zip'), filters: [{ name: 'Zip', extensions: ['zip'] }] });
+  if (res.canceled || !res.filePath) return null;
+  const zip = new AdmZip(); zip.addLocalFolder(src); zip.writeZip(res.filePath);
+  shell.showItemInFolder(res.filePath);
+  return res.filePath;
+});
+
+ipcMain.handle('project:saveSettings', (_e, patch) => {   // logo.attach, defaults.text
+  if (!currentProjectDir) return false;
+  const manifest = path.join(currentProjectDir, 'project.json');
+  const data = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+  for (const [k, v] of Object.entries(patch || {})) data[k] = { ...(data[k] || {}), ...v };
+  fs.writeFileSync(manifest, JSON.stringify(data, null, 2) + '\n');
+  return true;
+});
+ipcMain.handle('research:save', (_e, text) => {
+  if (!currentProjectDir) return false;
+  fs.writeFileSync(path.join(currentProjectDir, 'research.md'), String(text ?? ''));
+  return true;
+});

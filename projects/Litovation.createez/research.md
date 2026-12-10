@@ -1,0 +1,4 @@
+- Search Pinterest with my logged-in account. Good boards and terms: "swiss poster typography", "bold minimal instagram carousel", "startup brand social post", "editorial grid layout".
+- Look for: one big idea per design, oversized type, flat colour, strong grid, generous margins.
+- Avoid: stock-photo handshakes, script or handwritten fonts, busy collages, competitor brands, anything with more than 3 colours.
+- Score higher when the layout could work with our Ember Orange #EC562F and Espresso #1F0903 palette.

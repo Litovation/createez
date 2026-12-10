@@ -4,12 +4,12 @@
   "brand": {
     "colors": [
       {
-        "name": "Ink",
-        "hex": "#0B0B0F"
+        "name": "Ember Orange",
+        "hex": "#EC562F"
       },
       {
-        "name": "Signal Yellow",
-        "hex": "#FFD400"
+        "name": "Espresso",
+        "hex": "#1F0903"
       },
       {
         "name": "Paper",
@@ -32,7 +32,7 @@
     ],
     "donts": [
       "No script or handwritten fonts",
-      "No stock-photo handshake clichés",
+      "No stock-photo handshake clich\u00e9s",
       "No more than 3 colours on one design"
     ]
   },
@@ -46,5 +46,8 @@
     "Image generation"
   ],
   "passMark": 80,
-  "promptsVersion": 4
+  "promptsVersion": 5,
+  "logo": {
+    "attach": false
+  }
 }

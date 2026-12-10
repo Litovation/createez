@@ -1,0 +1,19 @@
+{
+  "name": "Brand",
+  "version": 1,
+  "brand": {
+    "colors": [
+      { "name": "Primary", "hex": "#000000" },
+      { "name": "Accent", "hex": "#000000" },
+      { "name": "Background", "hex": "#FFFFFF" }
+    ],
+    "fonts": { "headline": "Headline font, weight", "body": "Body font, weight" },
+    "tone": "Three or four words on how the brand sounds, then one sentence.",
+    "dos": ["One idea per design", "Leave clean space for the copy"],
+    "donts": ["Invent prices, dates or claims", "Change the logo"]
+  },
+  "defaults": { "text": "exact" },
+  "logo": { "attach": false },
+  "skills": [],
+  "passMark": 80
+}
