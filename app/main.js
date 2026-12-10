@@ -1,67 +1,82 @@
-// CREATEEZ Portal – main process
-// Left: project panel (brand kit, style presets, brief builder, outputs)
-// Right: ChatGPT, loaded in an embedded window with its own saved login.
+// CREATEEZ – main process
+// Dashboard (guided steps, gallery, canvas, brand kit, library) + a hidden ChatGPT drawer.
+// The app only fills, saves and shows. The user presses Enter, selects copy and clicks download in ChatGPT.
 
 const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
 const PARTITION = 'persist:chatgpt';
+const SUBS = ['outputs', 'references', 'benchmarks', 'sketches'];
+const IMAGE_EXT = /\.(png|jpe?g|webp|gif|svg)$/i;
+const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.svg': 'image/svg+xml' };
+
 let mainWindow;
 let currentProjectDir = null;
 
-// ---------- project helpers ----------
+// ---------- project ----------
+
+function bundledProjectsDir() {
+  return app.isPackaged ? path.join(process.resourcesPath, 'projects') : path.join(__dirname, '..', 'projects');
+}
 
 function defaultProjectDir() {
   const name = 'Litovation.createez';
-  if (!app.isPackaged) return path.join(__dirname, '..', 'projects', name);
-  // Installed app: keep projects in Documents/CREATEEZ (writable, easy to find and share).
-  // On first run, copy the bundled sample project there.
+  if (!app.isPackaged) return path.join(bundledProjectsDir(), name);
+  // Installed app: projects live in Documents/CREATEEZ. Copy in any bundled files the user doesn't have yet
+  // (never overwrites their own edits), so updates can add new prompts and folders.
   const target = path.join(app.getPath('documents'), 'CREATEEZ', name);
-  if (!fs.existsSync(target)) fs.cpSync(path.join(process.resourcesPath, 'projects', name), target, { recursive: true });
+  fs.cpSync(path.join(bundledProjectsDir(), name), target, { recursive: true, force: false, errorOnExist: false });
   return target;
 }
 
-// Tiny frontmatter parser for preset .md files: ---\nkey: value\n---\nbody
-function parsePreset(file) {
-  const raw = fs.readFileSync(file, 'utf8');
+function parseFrontmatter(raw) {
   const meta = {};
-  let body = raw;
   const m = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
-  if (m) {
-    for (const line of m[1].split(/\r?\n/)) {
-      const i = line.indexOf(':');
-      if (i > 0) meta[line.slice(0, i).trim()] = line.slice(i + 1).trim();
-    }
-    body = m[2];
+  if (!m) return { meta, body: raw.trim() };
+  for (const line of m[1].split(/\r?\n/)) {
+    const i = line.indexOf(':');
+    if (i > 0) meta[line.slice(0, i).trim()] = line.slice(i + 1).trim();
   }
-  return { id: path.basename(file, '.md'), name: meta.name || path.basename(file, '.md'), description: meta.description || '', skill: (meta.skill || '').replace(/^\$/, ''), body: body.trim() };
+  return { meta, body: m[2].trim() };
 }
 
 function loadProject(dir) {
   const manifest = path.join(dir, 'project.json');
   if (!fs.existsSync(manifest)) throw new Error(`No project.json in ${dir}`);
   const project = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+
   const presetDir = path.join(dir, 'presets');
   project.presets = fs.existsSync(presetDir)
-    ? fs.readdirSync(presetDir).filter(f => f.endsWith('.md')).sort().map(f => parsePreset(path.join(presetDir, f)))
+    ? fs.readdirSync(presetDir).filter((f) => f.endsWith('.md')).sort().map((f) => {
+        const { meta, body } = parseFrontmatter(fs.readFileSync(path.join(presetDir, f), 'utf8'));
+        return { id: path.basename(f, '.md'), name: meta.name || path.basename(f, '.md'), description: meta.description || '', skill: (meta.skill || '').replace(/^\$/, ''), body };
+      })
     : [];
-  const wf = path.join(dir, 'workflow.md');
-  project.workflow = fs.existsSync(wf) ? fs.readFileSync(wf, 'utf8') : '';
-  for (const sub of ['outputs', 'references']) fs.mkdirSync(path.join(dir, sub), { recursive: true });
+
+  project.prompts = {};
+  const promptDir = path.join(dir, 'prompts');
+  if (fs.existsSync(promptDir)) {
+    for (const f of fs.readdirSync(promptDir).filter((f) => f.endsWith('.md'))) {
+      project.prompts[path.basename(f, '.md')] = fs.readFileSync(path.join(promptDir, f), 'utf8');
+    }
+  }
+
+  for (const sub of SUBS) fs.mkdirSync(path.join(dir, sub), { recursive: true });
   currentProjectDir = dir;
   project.dir = dir;
   return project;
 }
 
-const IMAGE_EXT = /\.(png|jpe?g|webp|gif|svg)$/i;
+const subDir = (sub) => path.join(currentProjectDir, SUBS.includes(sub) ? sub : 'outputs');
+
 function listImages(sub) {
   if (!currentProjectDir) return [];
-  const dir = path.join(currentProjectDir, sub);
+  const dir = subDir(sub);
   if (!fs.existsSync(dir)) return [];
   return fs.readdirSync(dir)
-    .filter(f => IMAGE_EXT.test(f))
-    .map(f => ({ name: f, path: path.join(dir, f), mtime: fs.statSync(path.join(dir, f)).mtimeMs }))
+    .filter((f) => IMAGE_EXT.test(f))
+    .map((f) => ({ name: f, path: path.join(dir, f), mtime: fs.statSync(path.join(dir, f)).mtimeMs }))
     .sort((a, b) => b.mtime - a.mtime);
 }
 
@@ -72,16 +87,16 @@ function uniquePath(dir, name) {
   return target;
 }
 
+const insideProject = (p) => currentProjectDir && path.resolve(p).startsWith(path.resolve(currentProjectDir) + path.sep);
+
 // ---------- window ----------
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 1500,
-    height: 950,
-    minWidth: 1100,
-    minHeight: 700,
-    backgroundColor: '#0d0d12',
+    width: 1600, height: 960, minWidth: 1200, minHeight: 720,
+    backgroundColor: '#07070a',
     title: 'CREATEEZ',
+    autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -92,33 +107,37 @@ function createWindow() {
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 }
 
+function isLoggedInCookie(c) {
+  return /chatgpt\.com$/.test(c.domain.replace(/^\./, '')) && /next-auth\.session-token/.test(c.name);
+}
+
 function setupChatSession() {
   const ses = session.fromPartition(PARTITION);
-  // Present as the plain Chromium it is (drop the "Electron/x" token some sites reject).
   ses.setUserAgent(ses.getUserAgent().replace(/\s?Electron\/\S+/, '').replace(/\s?createez-portal\/\S+/, ''));
 
-  // Anything downloaded from ChatGPT goes straight into the open project's outputs folder.
+  // Images downloaded in ChatGPT go straight into the project's outputs and show up in the dashboard.
   ses.on('will-download', (_e, item) => {
     if (!currentProjectDir) return;
-    const outDir = path.join(currentProjectDir, 'outputs');
+    const outDir = subDir('outputs');
     fs.mkdirSync(outDir, { recursive: true });
-    item.setSavePath(uniquePath(outDir, item.getFilename()));
+    const savePath = uniquePath(outDir, item.getFilename());
+    item.setSavePath(savePath);
     item.once('done', (_ev, state) => {
-      if (state === 'completed' && mainWindow) mainWindow.webContents.send('outputs-changed');
+      if (state === 'completed' && mainWindow) mainWindow.webContents.send('outputs-changed', savePath);
     });
+  });
+
+  // Tell the dashboard when the user logs in or out, so it can tuck ChatGPT away after login.
+  ses.cookies.on('changed', (_e, cookie, _cause, removed) => {
+    if (isLoggedInCookie(cookie) && mainWindow) mainWindow.webContents.send('auth-changed', !removed);
   });
 }
 
-// Popups from ChatGPT (sign-in windows, Pinterest/reference links) open as in-app windows
-// sharing the same login session, so everything stays inside the portal.
 app.on('web-contents-created', (_e, contents) => {
   if (contents.getType() !== 'webview') return;
   contents.setWindowOpenHandler(() => ({
     action: 'allow',
-    overrideBrowserWindowOptions: {
-      width: 1200, height: 850, backgroundColor: '#0d0d12',
-      webPreferences: { partition: PARTITION },
-    },
+    overrideBrowserWindowOptions: { width: 1200, height: 850, backgroundColor: '#07070a', webPreferences: { partition: PARTITION } },
   }));
 });
 
@@ -127,20 +146,21 @@ app.on('web-contents-created', (_e, contents) => {
 ipcMain.handle('project:loadDefault', () => loadProject(defaultProjectDir()));
 
 ipcMain.handle('project:open', async () => {
-  const res = await dialog.showOpenDialog(mainWindow, {
-    title: 'Open a .createez project folder',
-    properties: ['openDirectory'],
-  });
+  const res = await dialog.showOpenDialog(mainWindow, { title: 'Open a .createez project folder', properties: ['openDirectory'] });
   if (res.canceled || !res.filePaths[0]) return null;
   return loadProject(res.filePaths[0]);
 });
 
-ipcMain.handle('images:list', (_e, sub) => listImages(sub === 'references' ? 'references' : 'outputs'));
+ipcMain.handle('auth:status', async () => {
+  const cookies = await session.fromPartition(PARTITION).cookies.get({});
+  return cookies.some(isLoggedInCookie);
+});
+
+ipcMain.handle('images:list', (_e, sub) => listImages(sub));
 
 ipcMain.handle('images:add', (_e, sub, filePaths) => {
   if (!currentProjectDir) return [];
-  const dir = path.join(currentProjectDir, sub === 'references' ? 'references' : 'outputs');
-  fs.mkdirSync(dir, { recursive: true });
+  const dir = subDir(sub);
   const added = [];
   for (const p of filePaths) {
     if (!IMAGE_EXT.test(p)) continue;
@@ -151,21 +171,34 @@ ipcMain.handle('images:add', (_e, sub, filePaths) => {
   return added;
 });
 
-// Read project images as base64 so they can be attached in ChatGPT. Only files inside the open project.
-const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.svg': 'image/svg+xml' };
-ipcMain.handle('images:read', (_e, filePaths) => {
-  if (!currentProjectDir) return [];
-  const root = path.resolve(currentProjectDir) + path.sep;
-  return filePaths
-    .map((p) => path.resolve(p))
-    .filter((p) => p.startsWith(root) && IMAGE_EXT.test(p) && fs.existsSync(p))
-    .map((p) => ({ name: path.basename(p), mime: MIME[path.extname(p).toLowerCase()] || 'image/png', b64: fs.readFileSync(p).toString('base64') }));
+ipcMain.handle('images:delete', (_e, p) => {
+  if (insideProject(p) && IMAGE_EXT.test(p)) fs.rmSync(p, { force: true });
+  return true;
 });
 
-ipcMain.handle('folder:open', (_e, sub) => {
-  if (currentProjectDir) shell.openPath(sub ? path.join(currentProjectDir, sub) : currentProjectDir);
+// Base64 for attaching in ChatGPT and for loading into the canvas. Only files inside the open project.
+ipcMain.handle('images:read', (_e, filePaths) => filePaths
+  .filter((p) => insideProject(p) && IMAGE_EXT.test(p) && fs.existsSync(p))
+  .map((p) => ({ name: path.basename(p), path: p, mime: MIME[path.extname(p).toLowerCase()] || 'image/png', b64: fs.readFileSync(p).toString('base64') })));
+
+// Canvas: save the flattened PNG (used as a reference) plus the layers, so the sketch can be reopened and edited.
+ipcMain.handle('sketch:save', (_e, { name, pngDataUrl, layers, width, height }) => {
+  if (!currentProjectDir) return null;
+  const dir = subDir('sketches');
+  const safe = (name || 'sketch').replace(/[^\w\- ]+/g, '').trim() || 'sketch';
+  const pngPath = uniquePath(dir, `${safe}.png`);
+  fs.writeFileSync(pngPath, Buffer.from(pngDataUrl.split(',')[1], 'base64'));
+  fs.writeFileSync(pngPath.replace(/\.png$/, '.layers.json'), JSON.stringify({ width, height, layers }));
+  return pngPath;
 });
 
+ipcMain.handle('sketch:layers', (_e, pngPath) => {
+  const json = String(pngPath).replace(/\.png$/i, '.layers.json');
+  if (!insideProject(json) || !fs.existsSync(json)) return null;
+  return JSON.parse(fs.readFileSync(json, 'utf8'));
+});
+
+ipcMain.handle('folder:open', (_e, sub) => { if (currentProjectDir) shell.openPath(sub ? subDir(sub) : currentProjectDir); });
 ipcMain.handle('clipboard:write', (_e, text) => { clipboard.writeText(text); return true; });
 
 // ---------- lifecycle ----------

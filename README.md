@@ -1,37 +1,35 @@
-# CREATEEZ Portal (prototype v0.1)
+# CREATEEZ (prototype v0.2, Windows)
 
-A light desktop app: **ChatGPT on the right** (your own ChatGPT login, saved), **project panel on the left**.
-No API, no extra cost: you use your own ChatGPT plan.
+A dark, Midjourney-style creative dashboard with ChatGPT tucked inside. The app **guides, fills and saves**.
+You stay in charge: you press Enter in ChatGPT, select the copy you like and click download on the images.
+No API: it uses your own ChatGPT plan.
 
-## Run it
+## Use it
+Download the Windows zip, extract, run `CREATEEZ.exe` (Windows may warn: More info → Run anyway).
 
-Needs [Node.js](https://nodejs.org) 18+.
+1. **Log in to ChatGPT** in the right drawer once (email works best). It hides itself after login; the **ChatGPT tab on the right edge** brings it back anytime.
+2. **Create**, step by step:
+   1. **Input:** Scenario/topic, Copy (locked, never rewritten) or Reference image (becomes the benchmark).
+   2. **Copy** (scenario only): *Ask ChatGPT for copy* → select the option you like in ChatGPT → *Use selected text* → *Copy approved*.
+   3. **References:** style, format, pass mark. *Find references in ChatGPT* searches Pinterest (log in to Pinterest in the same drawer), scores against your benchmark and keeps the best 3.
+   4. **Generate:** choose variations, attach sketches/images, *Generate in ChatGPT*.
+   5. **Results:** click download on images in ChatGPT; they appear here. Pick, Refine or Paint on them.
+3. **Canvas:** sketch with the mouse or paint on any image. Every stroke is a layer (hide, move, reorder, recolour, merge, opacity).
+   *Save & attach* sends it with your next ChatGPT message.
+4. **Library:** Benchmarks (your quality bar), References, Sketches.
 
+## Project folder (`Documents/CREATEEZ/<name>.createez`)
+```
+project.json   brand kit, pass mark, skills
+presets/       one .md per style (skill: name links your ChatGPT skill)
+prompts/       copy.md, refs.md, generate.md, refine.md: the messages each step fills in
+benchmarks/    references/    sketches/    outputs/
+```
+Zip the folder to share a full setup with another team.
+
+## Develop
 ```bash
 npm install
 npm start
+npm run dist   # Windows zip in dist/
 ```
-
-1. Log in to ChatGPT in the right pane once (email/password is the most reliable; Google sign-in may be blocked inside apps).
-2. Left panel → **Brief**: choose *Copy text* or *Reference image* → pick a style preset → format + variations → **Build brief** → **Copy brief**.
-3. Paste into ChatGPT (Ctrl/Cmd+V). If you chose *Reference image*, paste or attach the image too.
-   ChatGPT audits the input, searches Pinterest using its skills, shows a creative brief card, waits for your OK, then generates.
-4. Download images in ChatGPT: they are saved automatically into the project's `outputs/` folder (see the **Outputs** tab).
-
-## Project files (`*.createez` folders)
-
-```
-projects/Litovation.createez/
-  project.json     brand kit (colours, fonts, tone, do/don't), Pinterest note, skills
-  workflow.md      the master brief template ({{placeholders}} get filled in)
-  presets/*.md     one file per style: name/description + style rules
-  references/      reference images (drag & drop in the app)
-  outputs/         finished designs (ChatGPT downloads land here)
-```
-
-To share a setup with another company: zip the `.createez` folder and send it. They use **Open project…** and log in with their own ChatGPT.
-To add a style, copy a preset `.md` file and edit it.
-
-## Build installers (later)
-
-`npx electron-builder --win` / `--mac`: run each on its own OS.
