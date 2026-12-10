@@ -8,6 +8,7 @@ const fs = require('fs');
 
 const PARTITION = 'persist:chatgpt';
 const SUBS = ['outputs', 'references', 'benchmarks', 'sketches'];
+const PLAN_EXT = /\.(md|markdown|csv|tsv|txt|json)$/i;
 const IMAGE_EXT = /\.(png|jpe?g|webp|gif|svg)$/i;
 const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.svg': 'image/svg+xml' };
 
@@ -148,14 +149,18 @@ function setupChatSession() {
   ses.setUserAgent(ses.getUserAgent().replace(/\s?Electron\/\S+/, '').replace(/\s?createez-portal\/\S+/, ''));
 
   // Images downloaded in ChatGPT go straight into the project's outputs and show up in the dashboard.
+  // Downloads from ChatGPT: images -> outputs (shown in the dashboard); content plans (.md/.csv/.txt/.json) -> bulk.
   ses.on('will-download', (_e, item) => {
     if (!currentProjectDir) return;
-    const outDir = subDir('outputs');
+    const name = item.getFilename();
+    const isPlan = PLAN_EXT.test(name);
+    const outDir = isPlan ? path.join(currentProjectDir, 'bulk') : subDir('outputs');
     fs.mkdirSync(outDir, { recursive: true });
-    const savePath = uniquePath(outDir, item.getFilename());
+    const savePath = uniquePath(outDir, name);
     item.setSavePath(savePath);
     item.once('done', (_ev, state) => {
-      if (state === 'completed' && mainWindow) mainWindow.webContents.send('outputs-changed', savePath);
+      if (state !== 'completed' || !mainWindow) return;
+      mainWindow.webContents.send(isPlan ? 'plan-downloaded' : 'outputs-changed', savePath);
     });
   });
 
@@ -263,6 +268,33 @@ ipcMain.handle('brand:deleteDoc', (_e, p) => {
   if (insideProject(p) && path.dirname(path.resolve(p)) === path.resolve(currentProjectDir, 'brand')) fs.rmSync(p, { force: true });
   return listBrandDocs();
 });
+// Bulk content plans in <project>/bulk
+ipcMain.handle('bulk:list', () => {
+  if (!currentProjectDir) return [];
+  const dir = path.join(currentProjectDir, 'bulk');
+  fs.mkdirSync(dir, { recursive: true });
+  return fs.readdirSync(dir).filter((f) => PLAN_EXT.test(f))
+    .map((f) => ({ name: f, path: path.join(dir, f), mtime: fs.statSync(path.join(dir, f)).mtimeMs }))
+    .sort((a, b) => b.mtime - a.mtime);
+});
+ipcMain.handle('bulk:read', (_e, p) => (insideProject(p) && PLAN_EXT.test(p) && fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null));
+ipcMain.handle('bulk:add', (_e, filePaths) => {
+  if (!currentProjectDir) return [];
+  const dir = path.join(currentProjectDir, 'bulk');
+  fs.mkdirSync(dir, { recursive: true });
+  const added = [];
+  for (const p of filePaths) if (PLAN_EXT.test(p) && fs.existsSync(p)) { const t = uniquePath(dir, path.basename(p)); fs.copyFileSync(p, t); added.push(t); }
+  return added;
+});
+ipcMain.handle('bulk:save', (_e, name, text) => {
+  if (!currentProjectDir) return null;
+  const safe = (String(name || 'plan').replace(/[^\w\- ]+/g, '').trim() || 'plan') + '.md';
+  const p = uniquePath(path.join(currentProjectDir, 'bulk'), safe);
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.writeFileSync(p, text ?? '');
+  return p;
+});
+
 ipcMain.handle('file:open', (_e, p) => { if (insideProject(p)) shell.openPath(p); });
 
 ipcMain.handle('folder:open', (_e, sub) => { if (currentProjectDir) shell.openPath(sub ? subDir(sub) : currentProjectDir); });

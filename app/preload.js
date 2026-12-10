@@ -20,6 +20,11 @@ contextBridge.exposeInMainWorld('createez', {
   saveBrandDoc: (name, text) => ipcRenderer.invoke('brand:saveDoc', name, text),
   deleteBrandDoc: (p) => ipcRenderer.invoke('brand:deleteDoc', p),
   openFile: (p) => ipcRenderer.invoke('file:open', p),
+  bulkList: () => ipcRenderer.invoke('bulk:list'),
+  bulkRead: (p) => ipcRenderer.invoke('bulk:read', p),
+  bulkAdd: (files) => ipcRenderer.invoke('bulk:add', files.map((f) => webUtils.getPathForFile(f))),
+  bulkSave: (name, text) => ipcRenderer.invoke('bulk:save', name, text),
+  onPlanDownloaded: (cb) => ipcRenderer.on('plan-downloaded', (_e, p) => cb(p)),
   onOutputsChanged: (cb) => ipcRenderer.on('outputs-changed', (_e, p) => cb(p)),
   onAuthChanged: (cb) => ipcRenderer.on('auth-changed', (_e, loggedIn) => cb(loggedIn)),
 });
