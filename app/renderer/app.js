@@ -104,35 +104,136 @@ async function fillChatGPT(text, files, autoSend) {
   return 'filled';
 }
 
-// Runs INSIDE the ChatGPT page: clicks ChatGPT's own dictation button (start) or its accept button (stop).
-function chatgptMic(action) {
-  const buttons = [...document.querySelectorAll('form button, [data-type="unified-composer"] button, button')];
+// ---- Real input into ChatGPT ----
+// ChatGPT ignores scripted text and clicks, so each user click on a CREATEEZ button becomes real keyboard,
+// paste and mouse input in the ChatGPT pane: type the message, paste the images, press send. One click = one message.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const inPage = (fn, ...args) => wv.executeJavaScript(`(${fn.toString()})(${args.map((a) => JSON.stringify(a)).join(',')})`, true);
+
+// In page: focus the message box and put the caret at the end.
+function pgFocusComposer() {
+  const box = document.querySelector('#prompt-textarea') ||
+    document.querySelector('form [contenteditable="true"], [data-type="unified-composer"] [contenteditable="true"]') ||
+    document.querySelector('textarea[name="prompt"]') || document.querySelector('textarea');
+  if (!box) return null;
+  box.focus();
+  if (box.tagName === 'TEXTAREA') box.setSelectionRange(box.value.length, box.value.length);
+  else { const s = window.getSelection(); s.selectAllChildren(box); s.collapseToEnd(); }
+  return { text: (box.tagName === 'TEXTAREA' ? box.value : box.innerText) || '' };
+}
+// In page: where is the send button and can it be pressed yet (uploads finished)?
+function pgSendButton() {
+  const b = document.querySelector('#composer-submit-button, button[data-testid="send-button"], form button[aria-label*="Send" i]');
+  if (!b) return null;
+  const r = b.getBoundingClientRect();
+  return { enabled: !b.disabled && b.getAttribute('aria-disabled') !== 'true', x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+// In page: find ChatGPT's dictation (mic) button, or the button that finishes dictation.
+function pgMicButton(action) {
   const label = (b) => `${b.getAttribute('aria-label') || ''} ${b.title || ''} ${b.dataset.testid || ''}`;
-  const find = (re, not) => buttons.find((b) => re.test(label(b)) && !(not && not.test(label(b))));
-  const btn = action === 'start'
-    ? find(/dictat|speech[- ]?to[- ]?text/i, /voice mode|stop|submit/i)
-    : find(/submit dictation|stop dictation|done dictat|accept/i) || find(/dictat/i);
-  if (!btn) return 'nomic';
-  btn.click();
-  return 'ok';
+  const all = [...document.querySelectorAll('button')].filter((b) => b.offsetParent);
+  const pick = (re, not) => all.find((b) => re.test(label(b)) && !(not && not.test(label(b))));
+  const b = action === 'start'
+    ? pick(/dictat|speech.?to.?text|microphone/i, /voice mode|start voice|stop|submit/i)
+    : pick(/submit dictation|stop dictation|stop recording|done/i) || pick(/dictat/i);
+  if (!b) return null;
+  const r = b.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 }
 
-async function sendToChatGPT(text, paths = [], { send = true } = {}) {
+function realClick(x, y) {
+  x = Math.round(x); y = Math.round(y);
+  wv.focus();
+  wv.sendInputEvent({ type: 'mouseMove', x, y });
+  wv.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+  wv.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
+}
+function realKey(keyCode, modifiers = []) {
+  wv.focus();
+  wv.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
+  if (keyCode === 'Enter') wv.sendInputEvent({ type: 'char', keyCode: '\r' });
+  wv.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
+}
+// In page: select everything in the message box (so a real Backspace clears old drafts).
+function pgSelectAllComposer() {
+  const box = document.querySelector('#prompt-textarea') ||
+    document.querySelector('form [contenteditable="true"], [data-type="unified-composer"] [contenteditable="true"]') ||
+    document.querySelector('textarea[name="prompt"]') || document.querySelector('textarea');
+  if (!box) return false;
+  box.focus();
+  if (box.tagName === 'TEXTAREA') box.setSelectionRange(0, box.value.length);
+  else window.getSelection().selectAllChildren(box);
+  return true;
+}
+
+async function ensureChatReady() {
   setGpt(true);
+  await sleep(300);   // let the drawer slide in so ChatGPT has its real size
   if (wv.isLoading()) await new Promise((r) => wv.addEventListener('did-stop-loading', r, { once: true }));
-  await new Promise((r) => setTimeout(r, 350));
-  const files = await api.readImages([...new Set(paths)]);
-  let res = 'error';
-  try { res = await wv.executeJavaScript(`(${fillChatGPT.toString()})(${JSON.stringify(text)}, ${JSON.stringify(files)}, ${send})`, true); }
-  catch (err) { console.log('send failed', err); }
-  if (res === 'sent' || res === 'filled') {
-    toast(res === 'sent' ? 'Sent to ChatGPT.' : 'Ready in ChatGPT. Press Enter there.');
+  wv.focus();
+}
+
+async function sendToChatGPT(text, paths = [], { send = true, clear = true } = {}) {
+  setBusy(true);
+  try {
+    await ensureChatReady();
+    let before = await inPage(pgFocusComposer);
+    if (!before) throw new Error('nobox');
+    if (clear && before.text.trim()) {          // remove an old draft (but keep fresh dictation when asked)
+      await inPage(pgSelectAllComposer); realKey('Backspace'); await sleep(150);
+      before = await inPage(pgFocusComposer);
+    }
+
+    // 1. Type the message (real text input).
+    if (text) {
+      await wv.insertText((before.text.trim() ? '\n\n' : '') + text);
+      await sleep(150);
+      const after = await inPage(pgFocusComposer);
+      if (!after || !after.text.includes(text.slice(0, 20))) {
+        // Fallback: the older scripted fill.
+        const r = await inPage(fillChatGPT, text, [], false);
+        if (r !== 'filled') throw new Error('notext');
+      }
+    }
+
+    // 2. Paste each image (real paste from the clipboard).
+    const files = [...new Set(paths)];
+    for (const p of files) {
+      if (!(await api.copyImage(p))) continue;
+      await inPage(pgFocusComposer);
+      wv.paste();
+      await sleep(700);
+    }
+    if (files.length) await api.copy(text || '');   // leave the message text on the clipboard, not the last image
+
+    if (!send) { toast('Ready in ChatGPT. Press Enter there.'); return true; }
+
+    // 3. Press send once it's enabled (waits for image uploads, up to 2 min).
+    const t0 = Date.now();
+    let btn = await inPage(pgSendButton);
+    while ((!btn || !btn.enabled) && Date.now() - t0 < 120000) { await sleep(400); btn = await inPage(pgSendButton); }
+    if (btn && btn.enabled) realClick(btn.x, btn.y);
+    else { await inPage(pgFocusComposer); realKey('Enter'); }
+
+    toast('Sent to ChatGPT.');
     attach.clear(); renderAttach(); refreshImages();   // attachments go with one message only
     return true;
+  } catch (err) {
+    console.log('send failed', err);
+    await api.copy(text);
+    toast("Couldn't reach ChatGPT's box. Copied: press Ctrl+V and Enter there.");
+    return false;
+  } finally { setBusy(false); }
+}
+
+// Buttons show "Sending…" while a message goes out, so a second click can't send twice.
+const SEND_BUTTONS = ['#askCopy', '#findRefs', '#generate', '#sendEdit'];
+function setBusy(on) {
+  for (const id of SEND_BUTTONS) {
+    const b = $(id); if (!b) continue;
+    if (on) { b.dataset.label = b.dataset.label || b.textContent; b.textContent = 'Sending…'; b.disabled = true; }
+    else if (b.dataset.label) { b.textContent = b.dataset.label; b.disabled = false; }
   }
-  await api.copy(text);
-  toast("Couldn't reach ChatGPT's box. Copied: press Ctrl+V there.");
-  return false;
 }
 
 // The user selects text in ChatGPT, then clicks: we bring that selection in (like a copy button).
@@ -513,22 +614,24 @@ async function sendEdit() {
   if (!pinsWithText && !$('#editNote').value.trim() && !micUsed && !Sketch.hasMarks()) return toast('Add a comment, a note or a mark first.');
   if (Sketch.pins().some((p) => !p.text.trim())) return toast('Some pins have no comment yet.');
   const p = await saveSketch(true); if (!p) return;
-  const ok = await sendToChatGPT(editMessage(), [p]);
+  const ok = await sendToChatGPT(editMessage(), [p], { clear: !micUsed });
   if (ok) { $('#editNote').value = ''; micUsed = false; $('#micBtn').classList.remove('live'); job.startedAt = Math.min(job.startedAt, Date.now()); }
 }
 $('#sendEdit').onclick = sendEdit;
 $('#editNote').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendEdit(); } });
 
-// Mic: presses ChatGPT's own dictation button. Press again to finish; then Send edit / Enter sends everything.
+// Mic: clicks ChatGPT's own mic (a real click, so the browser allows the microphone).
+// Click again to finish dictating; then Send edit / Enter sends everything.
 $('#micBtn').onclick = async () => {
   const live = $('#micBtn').classList.contains('live');
-  setGpt(true);
-  let res = 'nomic';
-  try { res = await wv.executeJavaScript(`(${chatgptMic.toString()})(${JSON.stringify(live ? 'stop' : 'start')})`, true); } catch {}
-  if (res !== 'ok') return toast("Couldn't find ChatGPT's mic button. Log in, or use the mic in ChatGPT directly.");
+  await ensureChatReady();
+  if (!live) await inPage(pgFocusComposer);
+  const pos = await inPage(pgMicButton, live ? 'stop' : 'start');
+  if (!pos) return toast("Couldn't find ChatGPT's mic button. Make sure you're logged in.");
+  realClick(pos.x, pos.y);
   $('#micBtn').classList.toggle('live', !live);
-  if (!live) { micUsed = true; toast('Listening in ChatGPT… press the mic again when done.'); }
-  else toast('Got it. Add pins or notes if you like, then press Enter to send.');
+  if (!live) { micUsed = true; toast('Mic is on in ChatGPT. Speak, then press the mic again.'); }
+  else toast('Got it. Press Enter (or Send edit) to send.');
 };
 
 // ---------- boot ----------

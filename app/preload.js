@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('createez', {
   sketchLayers: (pngPath) => ipcRenderer.invoke('sketch:layers', pngPath),
   openFolder: (sub) => ipcRenderer.invoke('folder:open', sub),
   copy: (text) => ipcRenderer.invoke('clipboard:write', text),
+  copyImage: (path) => ipcRenderer.invoke('clipboard:image', path),
   onOutputsChanged: (cb) => ipcRenderer.on('outputs-changed', (_e, p) => cb(p)),
   onAuthChanged: (cb) => ipcRenderer.on('auth-changed', (_e, loggedIn) => cb(loggedIn)),
 });

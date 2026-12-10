@@ -2,7 +2,7 @@
 // Dashboard (guided steps, gallery, canvas, brand kit, library) + a hidden ChatGPT drawer.
 // The app only fills, saves and shows. The user presses Enter, selects copy and clicks download in ChatGPT.
 
-const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, session } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, session, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -206,6 +206,13 @@ ipcMain.handle('sketch:layers', (_e, pngPath) => {
 
 ipcMain.handle('folder:open', (_e, sub) => { if (currentProjectDir) shell.openPath(sub ? subDir(sub) : currentProjectDir); });
 ipcMain.handle('clipboard:write', (_e, text) => { clipboard.writeText(text); return true; });
+ipcMain.handle('clipboard:image', (_e, p) => {
+  if (!insideProject(p) || !IMAGE_EXT.test(p) || !fs.existsSync(p)) return false;
+  const img = nativeImage.createFromPath(p);
+  if (img.isEmpty()) return false;
+  clipboard.writeImage(img);
+  return true;
+});
 
 // ---------- lifecycle ----------
 
