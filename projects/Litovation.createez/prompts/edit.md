@@ -1,11 +1,13 @@
-Edit the attached image.
+EDIT the attached image (Image 1). Edit this image itself; don't redraw it from scratch.
 
-{{marks_line}}
+CHANGE ONLY:
 {{pins_block}}
+{{marks_line}}
 {{note_line}}
 {{voice_line}}
 
-Rules:
-- Change only what is asked. Keep everything else exactly the same, including all text and layout.
-- My coloured marks and the numbered pins are instructions only. Do NOT show them in the result.
-- Generate one updated image.
+KEEP IDENTICAL: all text and its spelling, layout, framing, fonts, colours, logo, background, and everything not listed above.
+Do not add or remove anything else.
+My coloured marks and numbered pins are instructions only: they must not appear in the result.
+
+OUTPUT: one updated image, same size and aspect ratio.

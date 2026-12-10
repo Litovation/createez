@@ -46,6 +46,7 @@
           <div class="step card" data-step="1">
             <h2>What do you have?</h2>
             <p class="sub">Pick one. You decide every step from here; nothing runs on its own.</p>
+            <ol class="how"><li>Pick what you start with.</li><li>Type it or drop the image.</li><li>Click <b>Continue</b>.</li></ol>
             <div class="choice-row" id="inputType">
               <button data-v="topic" class="choice"><em><svg viewBox="0 0 24 24"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6M10 22h4"/></svg></em><b>Scenario / topic</b><small>e.g. "Christmas celebration". ChatGPT writes the copy.</small></button>
               <button data-v="copy" class="choice"><em><svg viewBox="0 0 24 24"><path d="M4 7V4h16v3M9 20h6M12 4v16"/></svg></em><b>Copy</b><small>Used exactly as given. Never rewritten.</small></button>
@@ -69,7 +70,8 @@
           <div class="step card hidden" data-step="2">
             <h2>Copy</h2>
             <div id="copyFromTopic">
-              <p class="sub">Ask ChatGPT for options. Select the one you like in ChatGPT, then bring it here.</p>
+              <p class="sub">ChatGPT writes 3 options. You choose one.</p>
+              <ol class="how"><li>Click <b>Ask ChatGPT for copy</b>. The message is sent for you.</li><li>When the reply is done, open ChatGPT (right edge) and click the <b>copy icon</b> under the option you like. It lands below by itself.</li><li>Or select the text in ChatGPT and click <b>Use selected text</b>.</li><li>Check it below and click <b>Copy approved</b>.</li></ol>
               <div class="btn-row">
                 <button class="btn" id="askCopy">✦ Ask ChatGPT for copy</button>
                 <button class="btn" id="grabCopy">⤓ Use selected text from ChatGPT</button>
@@ -85,6 +87,7 @@
           <!-- STEP 3 -->
           <div class="step card hidden" data-step="3">
             <h2>Style &amp; references</h2>
+            <ol class="how"><li>Pick a style and a format.</li><li>Optional: <b>Find references</b>. ChatGPT searches Pinterest (log in to Pinterest once inside the ChatGPT panel), scores them against your benchmark and keeps the best 3.</li><li>Read the scores in ChatGPT, then click <b>References OK</b>. Or <b>Skip</b>.</li></ol>
             <label class="lbl">Style</label>
             <div class="presets" id="presets"></div>
             <div class="two">
@@ -115,6 +118,7 @@
           <!-- STEP 4 -->
           <div class="step card hidden" data-step="4">
             <h2>Generate</h2>
+            <ol class="how"><li>Choose how many variations.</li><li>Optional: attach a sketch or image (Edit studio › <b>Use in new design</b>, or <b>+ Attach</b> on any image).</li><li>Click <b>Generate in ChatGPT</b>. One message is sent with your copy, style, brand kit and benchmark.</li></ol>
             <label class="lbl">How many variations?</label>
             <div class="chips" id="variations">
               <button data-v="1">1</button><button data-v="2">2</button><button data-v="3" class="active">3</button><button data-v="4">4</button>
@@ -129,13 +133,16 @@
           <!-- STEP 5 -->
           <div class="step card hidden" data-step="5">
             <h2>Results</h2>
-            <p class="sub">In ChatGPT, click <b>download</b> on the images you want. They appear here straight away. To change one, click <b>Edit</b>.</p>
+            <p class="sub">ChatGPT takes a minute or two per image.</p>
+            <ol class="how"><li>Wait until the images are finished in ChatGPT (peek with <b>Open ChatGPT</b>).</li><li>Click <b>Get images</b>, tick the ones you want, then <b>Save selected</b>. (Clicking download in ChatGPT works too.)</li><li><b>Pick</b> your favourites, or click <b>Edit</b> on one to change it.</li></ol>
+            <div class="btn-row"><button class="btn primary" id="getImagesResults">Get images from ChatGPT</button><button class="btn ghost" id="openGptResults">Open ChatGPT</button></div>
             <div class="masonry" id="jobResults"></div>
             <div class="row-end"><button class="btn ghost" data-back="4">Back</button><button class="btn" id="newJob">New job</button></div>
           </div>
         </div>
 
         <aside class="job card">
+          <div id="setup"></div>
           <h3>This job</h3>
           <dl id="jobSummary"></dl>
           <h3 class="mt">Latest outputs</h3>
@@ -147,6 +154,7 @@
     <!-- GALLERY -->
     <section class="page" id="page-gallery">
       <div class="page-head"><h2>Gallery</h2><div class="btn-row"><button class="btn ghost" data-folder="outputs">Open folder</button></div></div>
+      <p class="sub">Everything you saved. Bring new ones in with <b>Get images</b> (in the ChatGPT panel or Results), or drop files here.</p>
       <div class="drop slim" data-sub="outputs">Drop images here, or click to browse</div>
       <div class="masonry" id="galleryGrid"></div>
     </section>
@@ -223,6 +231,7 @@
         </div>
       </div>
 
+      <ol class="how strip"><li>Load the content: a file, a paste, or ask ChatGPT for a plan.</li><li>Check the copy in the list (you can edit it).</li><li>Click <b>Send next</b>. One carousel (one image per slide) or one post goes to the Bulk chat.</li><li>When it's finished, click <b>Get images</b>, tick and save. They show under that item. Then Send next.</li></ol>
       <div class="bulk-grid">
         <div class="card">
           <div class="seg" id="bulkSrcTabs"><button data-src="have" class="active">I have the content</button><button data-src="plan">Ask ChatGPT to plan it</button></div>

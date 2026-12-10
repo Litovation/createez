@@ -1,2 +1,2 @@
-Next design in the same series (same style, margins and logo placement as before):
+NEXT ITEM in the same series (same style, grid, margins, logo placement and rules as before):
 {{item}}

@@ -15,7 +15,9 @@ Download the Windows zip, extract, run `CREATEEZ.exe` (Windows may warn: More in
    2. **Copy** (scenario only): *Ask ChatGPT for copy* → select the option you like in ChatGPT → *Use selected text* → *Copy approved*.
    3. **References:** style, format, pass mark. *Find references in ChatGPT* searches Pinterest (log in to Pinterest in the same drawer), scores against your benchmark and keeps the best 3.
    4. **Generate:** choose variations, attach sketches/images, *Generate in ChatGPT*.
-   5. **Results:** click download on images in ChatGPT; they appear here. Pick them, or click **Edit**.
+   5. **Results:** click **Get images**, tick the ones you want, save. Pick them, or click **Edit**.
+
+   Each step card lists what to do in numbered lines; the **Getting started** list on the right ticks off login, brand kit, benchmarks and the first design.
 3. **Edit studio** (separate from the steps): open any image, paint on it (every stroke is a layer), drop **numbered comment pins**
    on exact spots, type or dictate (mic = ChatGPT's own dictation) a note, then **Send edit** or press Enter.
    *Use in new design* attaches a sketch to your next Create › Generate.
@@ -39,6 +41,10 @@ bulk/          content plans (.md / .csv)
 benchmarks/    references/    sketches/    outputs/
 ```
 Zip the folder to share a full setup with another team.
+
+## More
+- What the product is and how it works: [docs/PRODUCT.md](docs/PRODUCT.md)
+- How the messages are written: [docs/gpt-image-prompting-playbook.md](docs/gpt-image-prompting-playbook.md)
 
 ## Develop
 ```bash

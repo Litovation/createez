@@ -80,7 +80,32 @@ async function ensureWorkMode() {
 }
 wvMain.addEventListener('did-navigate', () => { workDone = false; });
 
+let loggedIn = false;
+// Getting started: four things to do once, ticked off live. Hidden when all done.
+async function renderSetup() {
+  if (!project) return;
+  const [bench, outs] = await Promise.all([api.listImages('benchmarks'), api.listImages('outputs')]);
+  const b = project.brand || {};
+  const steps = [
+    ['gpt', 'Log in to ChatGPT', 'Once. It hides itself after.', loggedIn],
+    ['brand', 'Check your brand kit', 'Colours, fonts, tone, guidelines.', !!(b.colors?.length && b.tone)],
+    ['bench', 'Add 2–3 benchmark designs', 'Your quality bar. Library › Benchmarks.', bench.length > 0],
+    ['make', 'Make your first design', 'Follow the steps on the left.', outs.length > 0],
+  ];
+  const done = steps.filter((x) => x[3]).length;
+  $('#setup').innerHTML = done === steps.length ? '' : `<h3>Getting started · ${done}/${steps.length}</h3><div class="setup-list">${steps.map(([k, t, d, ok]) =>
+    `<button class="setup-item ${ok ? 'ok' : ''}" data-setup="${k}"><i>${ok ? '✓' : ''}</i><span><b>${t}</b><small>${d}</small></span></button>`).join('')}</div>`;
+}
+$('#setup').addEventListener('click', (e) => {
+  const k = e.target.closest('[data-setup]')?.dataset.setup;
+  if (k === 'gpt') { useChat('main'); setGpt(true); }
+  else if (k === 'brand') showPage('brand');
+  else if (k === 'bench') { showPage('library'); setLib('benchmarks'); }
+  else if (k === 'make') goStep(1);
+});
+
 function setLoggedIn(on) {
+  loggedIn = on; renderSetup();
   $('#gptStatus').classList.toggle('on', on);
   $('#gptStatus span').textContent = on ? 'ChatGPT connected' : 'Log in to ChatGPT';
 }
@@ -530,6 +555,9 @@ function benchmarkLine() {
   if (benchImages.length) return `The ${benchImages.length} attached benchmark mockup(s) set the quality bar.`;
   return 'No benchmark images attached: aim for top-tier Pinterest / Behance quality for this style.';
 }
+// Copy as quoted lines, one per line, so the image model renders each exactly once (see the prompting playbook).
+const textSpec = (copy) => String(copy || '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => `"${l.replace(/"/g, '\u201d')}"`).join('\n')
+  || '(No copy given: keep text minimal and invent no details.)';
 function baseVars() {
   const p = preset();
   const b = project.brand || {};
@@ -546,6 +574,7 @@ function baseVars() {
   return {
     project: project.name,
     copy: job.copy || '(No copy given: keep text minimal and invent no details.)',
+    text_spec: textSpec(job.copy),
     format: $('#format').value,
     preset_name: p ? p.name : 'No style',
     preset_rules: p ? p.body : '-',
@@ -580,18 +609,34 @@ function renderAttach() {
 }
 $('#attachThumbs').addEventListener('click', (e) => { const x = e.target.closest('.x'); if (x) { attach.delete(x.dataset.p); renderAttach(); refreshImages(); } });
 
+// Which images go with the Generate message, in order, and what each one is for.
+function generateFiles() {
+  const bench = job.benchSent ? [] : (job.type === 'image' && job.imagePath ? [job.imagePath] : benchImages.map((i) => i.path));
+  return { bench, extra: [...attach].filter((p) => !bench.includes(p)) };
+}
+function imageRoles(bench, extra, sentBefore) {
+  const roles = [];
+  let n = 1;
+  const range = (k) => (k === 1 ? `Image ${n}` : `Images ${n}-${n + k - 1}`);
+  if (bench.length) {
+    roles.push(`- ${range(bench.length)} = ${job.type === 'image' ? 'the reference design: make a clearly better design with the same purpose. Do not copy it.' : 'benchmark: the quality bar for layout and finish. Match or beat it; do not copy its content.'}`);
+    n += bench.length;
+  } else if (sentBefore) roles.push('- The benchmark I sent earlier in this chat is still the quality bar.');
+  if (extra.length) roles.push(`- ${range(extra.length)} = my sketch / reference: follow its layout and composition, not its rough look.`);
+  return roles.join('\n') || '- No images attached.';
+}
 function generateMessage() {
-  const files = [...attach];
+  const { bench, extra } = generateFiles();
   const vars = baseVars();
-  vars.attachments_line = files.length ? `- Attached: ${files.length} sketch/reference image(s). Follow their layout and composition as a guide.` : '';
+  vars.image_roles = imageRoles(bench, extra, job.benchSent);
+  vars.attachments_line = '';
   return fill(project.prompts.generate, vars);
 }
 $('#previewPrompt').onclick = () => { const t = $('#genPrompt'); t.value = generateMessage(); t.classList.toggle('hidden'); };
 $('#generate').onclick = async () => {
   const text = $('#genPrompt').classList.contains('hidden') ? generateMessage() : $('#genPrompt').value;
-  const files = [...attach];
-  if (!job.benchSent) files.unshift(...(job.type === 'image' && job.imagePath ? [job.imagePath] : benchImages.map((i) => i.path)));
-  const ok = await sendToChatGPT(text, files);
+  const { bench, extra } = generateFiles();
+  const ok = await sendToChatGPT(text, [...bench, ...extra]);
   if (ok) { job.startedAt = job.startedAt || Date.now(); goStep(5); }
 };
 
@@ -633,6 +678,7 @@ const attachLabel = (p) => (attach.has(p) ? '✓ Attached' : '+ Attach');
 let libSub = 'benchmarks';
 async function refreshImages() {
   if (!project) return;
+  renderSetup();
   const outputs = await api.listImages('outputs');
   // Latest
   $('#latestOutputs').innerHTML = outputs.slice(0, 9).map((i) => `<img src="${fileUrl(i.path)}" data-zoom="${esc(i.path)}" />`).join('') || '<p class="empty">Nothing yet.</p>';
@@ -759,10 +805,10 @@ function editMessage() {
   const pins = Sketch.pins().filter((p) => p.text.trim());
   const note = $('#editNote').value.trim();
   return fill(project.prompts.edit, {
-    marks_line: Sketch.hasMarks() ? 'The coloured marks I drew on it show the areas to change.' : '',
-    pins_block: pins.length ? 'Numbered pins on the image:\n' + pins.map((p) => `${p.n}. (${p.where}) ${p.text.trim()}`).join('\n') : '',
-    note_line: note ? `Change: ${note}` : '',
-    voice_line: micUsed ? 'My spoken note is also in this message.' : '',
+    marks_line: Sketch.hasMarks() ? '- The areas I marked in colour (change only inside them).' : '',
+    pins_block: pins.length ? pins.map((p) => `- Pin ${p.n} (${p.where}): ${p.text.trim()}`).join('\n') : '',
+    note_line: note ? `- ${note}` : '',
+    voice_line: micUsed ? '- What I said by voice (in this message).' : '',
   });
 }
 async function sendEdit() {
@@ -855,6 +901,8 @@ $('#pickerSave').onclick = async () => {
   refreshImages(); renderQueue();
 };
 $('#getImages').onclick = () => getImages();
+$('#getImagesResults').onclick = () => getImages('main');
+$('#openGptResults').onclick = () => { useChat('main'); setGpt(true); };
 $('#getImagesBulk').onclick = () => getImages('bulk');
 
 // What the next saved images are called. Bulk: after the item last sent. Otherwise: after the project and design type.
@@ -1080,15 +1128,16 @@ function itemText(it) {
   const head = `${TYPE_LABEL[it.type]} ${it.n}${it.title ? `: ${it.title}` : ''}, ${SIZE[it.type]}.`;
   if (it.type === 'carousel') {
     return `${head}\nMake ${it.slides.length} SEPARATE images, one per slide, in order. Same layout system on every slide.\n\n` +
-      it.slides.map((t, j) => `Slide ${j + 1} of ${it.slides.length}, text exactly:\n${t}`).join('\n\n');
+      it.slides.map((t, j) => `SLIDE ${j + 1} of ${it.slides.length}, TEXT (exact, render once each):\n${textSpec(t)}`).join('\n\n');
   }
-  return `${head}\nOne image. Text exactly:\n${it.slides[0]}`;
+  return `${head}\nOne image. TEXT (exact, render once each):\n${textSpec(it.slides[0])}`;
 }
 async function sendItem(i) {
   const it = plan.items[i];
   const pr = project.presets.find((p) => p.id === $('#bulkPreset').value) || project.presets[0];
   const prevPreset = job.presetId; job.presetId = pr?.id;
-  const vars = { ...baseVars(), item: itemText(it) };
+  const firstBench = !plan.started ? (await api.listImages('benchmarks')).slice(0, 3).map((b) => b.path) : [];
+  const vars = { ...baseVars(), item: itemText(it), image_roles: firstBench.length ? `- Images 1-${firstBench.length} = benchmark: the quality bar for layout and finish. Match or beat it; do not copy its content.` : '- No benchmark attached: aim for top-tier agency quality for this style.' };
   job.presetId = prevPreset;
   const first = !plan.started;
   const msg = fill(project.prompts[first ? 'bulk-start' : 'bulk-item'], vars);
@@ -1097,7 +1146,7 @@ async function sendItem(i) {
   useChat('bulk');
   await ensureCodex(true);
   if (modelApplied !== bulkModel) await applyModel(false);
-  const ok = await sendToChatGPT(msg, first ? (await api.listImages('benchmarks')).slice(0, 3).map((b) => b.path) : [], { chat: 'bulk' });
+  const ok = await sendToChatGPT(msg, firstBench, { chat: 'bulk' });
   if (ok) { it.status = 'sent'; plan.started = true; savePlanState(); renderQueue(); toast(`${TYPE_LABEL[it.type]} ${it.n} sent. When it's done, click Get images.`); }
 }
 
@@ -1153,3 +1202,4 @@ function renderBulkPresets() {
     if (last && (await api.bulkRead(last)) != null) { await loadPlan(last); showPage('create'); }
   } catch (err) { toast(err.message); }
 })();
+$('#saveBrand').addEventListener('click', () => setTimeout(renderSetup, 800));

@@ -249,3 +249,18 @@ body.gpt-open .bulk-grid { grid-template-columns: minmax(0, 1fr); }
 .pick.on { border-color: var(--accent); } .pick.on img { opacity: 1; }
 .pick input { position: absolute; top: 8px; left: 8px; width: 18px; height: 18px; accent-color: var(--accent); z-index: 1; }
 .pick em { position: absolute; bottom: 6px; left: 6px; font-style: normal; font-size: 11px; background: #000a; padding: 2px 7px; border-radius: 6px; color: var(--muted); }
+
+/* step guides + getting started */
+.how { margin: 0 0 14px; padding: 0; list-style: none; counter-reset: how; display: grid; gap: 6px; }
+.how li { counter-increment: how; position: relative; padding-left: 28px; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.how li::before { content: counter(how); position: absolute; left: 0; top: 0; width: 19px; height: 19px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); font-size: 11px; font-weight: 600; display: grid; place-items: center; }
+.how b { color: var(--text); font-weight: 500; }
+.how.strip { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; margin-bottom: 16px; }
+body.gpt-open .how.strip { grid-template-columns: 1fr 1fr; }
+.setup-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 22px; }
+.setup-item { display: flex; gap: 10px; align-items: flex-start; text-align: left; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; cursor: pointer; }
+.setup-item:hover { border-color: var(--line2); }
+.setup-item i { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--line2); display: grid; place-items: center; font-style: normal; font-size: 11px; margin-top: 1px; }
+.setup-item.ok i { background: var(--accent); border-color: var(--accent); color: #fff; }
+.setup-item.ok b { color: var(--muted); text-decoration: line-through; font-weight: 500; }
+.setup-item small { display: block; color: var(--dim); font-size: 11.5px; }
